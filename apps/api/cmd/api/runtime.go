@@ -19,6 +19,8 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
+const defaultListen = "127.0.0.1:2050"
+
 type runtimePaths struct {
 	root, config, metadata, blobs string
 }
@@ -57,7 +59,7 @@ func runtimeDefaults(paths runtimePaths) (*conf.Bootstrap, conf.Dockery) {
 		RawQuery: "cache=shared&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)",
 	}
 	bc := &conf.Bootstrap{
-		Server: &conf.Server{Http: &conf.Server_HTTP{Addr: "127.0.0.1:6000", Timeout: durationpb.New(30 * time.Second)}},
+		Server: &conf.Server{Http: &conf.Server_HTTP{Addr: defaultListen, Timeout: durationpb.New(30 * time.Second)}},
 		Data:   &conf.Data{Database: &conf.Data_Database{Driver: "sqlite", Source: dbURL.String()}},
 	}
 	dockery := conf.Dockery{

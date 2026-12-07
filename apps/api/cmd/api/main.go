@@ -47,7 +47,7 @@ func init() {
 	encoding.RegisterCodec(ymlCodec{Codec: encoding.GetCodec("yaml")})
 	flag.StringVar(&flagconf, "conf", "", "YAML file or directory (default ~/.dockery/config.yml)")
 	flag.StringVar(&flagDataDir, "data-dir", os.Getenv("DOCKERY_DATA_DIR"), "override the persistent state directory (default ~/.dockery)")
-	flag.StringVar(&flagListen, "listen", os.Getenv("DOCKERY_LISTEN"), "public listen address (default 127.0.0.1:6000)")
+	flag.StringVar(&flagListen, "listen", os.Getenv("DOCKERY_LISTEN"), "public listen address (default "+defaultListen+")")
 	flag.StringVar(&flagPublicURL, "public-url", os.Getenv("DOCKERY_PUBLIC_URL"), "public HTTP(S) origin for Docker clients")
 	if Name == "" {
 		Name = "dockery-api"

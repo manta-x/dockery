@@ -9,7 +9,7 @@ Guidance for Claude Code working in this repository.
 - `apps/web-ui/` — React 19 + TypeScript SPA (Vite / rolldown-vite, Tailwind v4, shadcn/ui, React Router v7). All browser code lives here.
 - `apps/api/` — Go 1.25 + Kratos v2 + [kratoscarf](https://github.com/bizjs/kratoscarf) backend. Go API linked with Distribution into the `dockery` executable. ent ORM on SQLite (`modernc.org/sqlite`, no CGO).
 - `docker/Dockerfile` — builds and runs the same `dockery` executable on Alpine. `docker/rootfs/` contains configuration examples from the previous process layout.
-- `docker-compose.dev.yaml` — local build+run of the all-in-one image from source; driven by `make dev`. Binds host `:6000` → container `:5000`, dev-isolated `dockery-dev-data` volume.
+- `docker-compose.dev.yaml` — local build+run of the all-in-one image from source; driven by `make dev`. Binds host `:2050` → container `:5000`, dev-isolated `dockery-dev-data` volume.
 - `docker-compose.ghcr.yml` — consumer-side deploy: pulls the prebuilt `ghcr.io/bizjs/dockery` image instead of building. The README quickstart points here for production.
 - `Makefile` (repo root) — `make build` embeds the UI and produces `bin/dockery`. `make run` runs it natively. `make dev` and related targets use Compose.
 - `docs/dockery-design.md` — authoritative design doc (CN).
@@ -24,7 +24,7 @@ Not in repo yet (planned): pnpm workspace root.
 
 ```bash
 pnpm install
-pnpm dev              # Vite on :5173; proxies /api /token /v2 → :6000 (native or Compose by default)
+pnpm dev              # Vite on :5173; proxies /api /token /v2 → :2050 (native or Compose by default)
 pnpm build            # tsc -b && vite build
 pnpm lint
 pnpm test             # vitest (jsdom)
@@ -52,10 +52,10 @@ go test ./...
 
 ```bash
 make dev DOCKERY_ADMIN_PASSWORD=changeme
-docker login localhost:6000    # first login: admin / changeme
+docker login localhost:2050    # first login: admin / changeme
 ```
 
-Docker daemon needs `"insecure-registries": ["localhost:6000"]` until TLS lands.
+Docker daemon needs `"insecure-registries": ["localhost:2050"]` until TLS lands.
 
 ## Architecture
 
@@ -115,7 +115,7 @@ shadcn/ui in `components/ui/` (added via `pnpm ui`). Tailwind v4 via `@tailwindc
 **Runtime (container / compose)**:
 - `DOCKERY_ADMIN_USERNAME` (default `admin`) — first-boot admin account name.
 - `DOCKERY_ADMIN_PASSWORD` — optional first-boot admin password override.
-- `REGISTRY_AUTH_TOKEN_REALM` (default `http://localhost:6000/token`) — URL the docker CLI reaches back to for tokens; must match the external URL of the Dockery deployment.
+- `REGISTRY_AUTH_TOKEN_REALM` (default `http://localhost:2050/token`) — URL the docker CLI reaches back to for tokens; must match the external URL of the Dockery deployment.
 - `REGISTRY_STORAGE_*` — passed through to distribution (S3 etc.).
 - `DOCKERY_OTEL_ENDPOINT` (default **unset** → telemetry disabled) — OTLP/HTTP endpoint for distribution's built-in tracing, e.g. `http://jaeger:4318`. Set it to opt in. The embedded Registry sends OTLP/HTTP tracing only when this variable is set.
 

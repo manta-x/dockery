@@ -1,5 +1,5 @@
 # Local container build of the same Dockery executable produced by make build.
-# make dev starts the UI, API and Registry together on http://localhost:6000.
+# make dev starts the UI, API and Registry together on http://localhost:2050.
 services:
   dockery:
     build:
@@ -12,8 +12,8 @@ services:
     container_name: dockery-dev
     restart: unless-stopped
     ports:
-      # Host 6000 maps to Dockery inside the container on 5000.
-      - "6000:5000"
+      # Host 2050 maps to Dockery inside the container on 5000.
+      - "2050:5000"
     environment:
       # First-boot admin. Defaults to a throwaway dev password so a bare
       # `up` just works; override via the shell env for anything shared.
@@ -21,7 +21,7 @@ services:
       DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:-changeme}"
       # Realm the docker CLI is told to fetch tokens from — must match
       # the host:port you actually hit.
-      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-http://localhost:6000/token}"
+      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-http://localhost:2050/token}"
     volumes:
       - dockery-dev-data:/data
 

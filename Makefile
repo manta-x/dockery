@@ -19,7 +19,7 @@ web:
 run: build
 	./bin/dockery
 
-# Build and start the container on port 6000.
+# Build and start the container on port 2050.
 dev:
 	DOCKERY_ADMIN_PASSWORD="$${DOCKERY_ADMIN_PASSWORD:-changeme}" $(COMPOSE_DEV) up --build -d
 

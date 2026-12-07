@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly \
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=binary-builder /out/dockery /usr/local/bin/dockery
-ENV DOCKERY_DATA_DIR=/data DOCKERY_LISTEN=0.0.0.0:5000 DOCKERY_PUBLIC_URL=http://localhost:6000
+ENV DOCKERY_DATA_DIR=/data DOCKERY_LISTEN=0.0.0.0:5000 DOCKERY_PUBLIC_URL=http://localhost:2050
 EXPOSE 5000
 VOLUME /data
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

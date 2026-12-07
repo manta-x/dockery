@@ -44,9 +44,9 @@ make build
 ./bin/dockery
 ```
 
-首次启动会创建 `~/.dockery/config.yml`。默认在 `127.0.0.1:6000` 监听，镜像写入 `~/.dockery/data/`，SQLite 写入 `~/.dockery/meta.db`。如果没有提供 `DOCKERY_ADMIN_PASSWORD`，用 `~/.dockery/admin-password` 中生成的密码登录 `admin`。完成改密后可删除初始密码文件。
+首次启动会创建 `~/.dockery/config.yml`。默认在 `127.0.0.1:2050` 监听，镜像写入 `~/.dockery/data/`，SQLite 写入 `~/.dockery/meta.db`。如果没有提供 `DOCKERY_ADMIN_PASSWORD`，用 `~/.dockery/admin-password` 中生成的密码登录 `admin`。完成改密后可删除初始密码文件。
 
-多数浏览器会阻止直接访问 HTTP 端口 6000。Docker CLI 可以直接连接。开发时可通过下文的 Vite 端口 5173 访问 UI，部署时可在浏览器可用的端口上配置反向代理。
+在浏览器打开 [http://localhost:2050](http://localhost:2050) 访问 Web UI。
 
 macOS 开机启动可运行 `deploy/macos/install-service.sh`。脚本会安装到 `/usr/local/bin/dockery` 并注册以当前用户运行的系统 LaunchDaemon，需要管理员授权。
 
@@ -55,14 +55,14 @@ macOS 开机启动可运行 `deploy/macos/install-service.sh`。脚本会安装�
 ### 推送镜像
 
 ```bash
-docker login localhost:6000
-docker tag hello-world localhost:6000/demo/hello:1
-docker push localhost:6000/demo/hello:1
+docker login localhost:2050
+docker tag hello-world localhost:2050/demo/hello:1
+docker push localhost:2050/demo/hello:1
 ```
 
 ## 正式部署
 
-容器部署可拉预构建镜像 —— [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery),不要从源码构建。**生产必须钉具体版本号**,别用滚动的 `:latest`。TLS 请自挂反向代理(nginx / Caddy / Traefik);未启用 TLS 时,docker 客户端要把 `localhost:6000`(或实际地址)加进 `insecure-registries`。
+容器部署可拉预构建镜像 —— [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery),不要从源码构建。**生产必须钉具体版本号**,别用滚动的 `:latest`。TLS 请自挂反向代理(nginx / Caddy / Traefik);未启用 TLS 时,docker 客户端要把 `localhost:2050`(或实际地址)加进 `insecure-registries`。
 
 ### 方式 A —— `docker run`
 
@@ -70,7 +70,7 @@ docker push localhost:6000/demo/hello:1
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 6000:5000 \
+  -p 2050:5000 \
   -v /srv/dockery:/data \
   -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
   -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
@@ -132,9 +132,9 @@ docker exec -it dockery dockery user delete alice
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `DOCKERY_DATA_DIR` | 原生 `~/.dockery`，容器 `/data` | 也可通过 `-data-dir` 设置。 |
-| `DOCKERY_LISTEN` | 原生 `127.0.0.1:6000`，容器 `0.0.0.0:5000` | 也可通过 `-listen` 设置。 |
-| `DOCKERY_PUBLIC_URL` | 原生根据监听端口生成，容器 `http://localhost:6000` | 对外 HTTP(S) 地址。也可通过 `-public-url` 设置。 |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | distribution 在 `WWW-Authenticate` 里告诉 docker CLI 去哪拿 JWT。**必须是 docker CLI 实际能访问到的 URL**,例 `https://registry.example.com/token`。填错 → `docker push` 401。 |
+| `DOCKERY_LISTEN` | 原生 `127.0.0.1:2050`，容器 `0.0.0.0:5000` | 也可通过 `-listen` 设置。 |
+| `DOCKERY_PUBLIC_URL` | 原生根据监听端口生成，容器 `http://localhost:2050` | 对外 HTTP(S) 地址。也可通过 `-public-url` 设置。 |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:2050/token` | distribution 在 `WWW-Authenticate` 里告诉 docker CLI 去哪拿 JWT。**必须是 docker CLI 实际能访问到的 URL**,例 `https://registry.example.com/token`。填错 → `docker push` 401。 |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动的 admin 用户名。users 表为空才生效。 |
 | `DOCKERY_IMAGE` *(仅 compose)* | `ghcr.io/bizjs/dockery:latest` | 固定镜像 tag,例如 `ghcr.io/bizjs/dockery:0.1.0`。 |
 
@@ -190,7 +190,7 @@ DOCKERY_ADMIN_PASSWORD='change-me' make run
 cd apps/web-ui && npx --yes pnpm@9 install && npx --yes pnpm@9 dev
 ```
 
-前端在 `:5173` 热重载，并把 API 和 Registry 请求代理到 `:6000`。
+前端在 `:5173` 热重载，并把 API 和 Registry 请求代理到 `:2050`。
 
 ## 发布
 

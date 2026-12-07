@@ -7,7 +7,7 @@ import path from 'path';
 // the footer. The Dockerfile requires it as a build-arg; dev builds
 // outside Docker (pnpm dev / pnpm build) default to "dev".
 const APP_VERSION = process.env.APP_VERSION || 'dev';
-const DOCKERY_DEV_URL = process.env.DOCKERY_DEV_URL || 'http://127.0.0.1:6000';
+const DOCKERY_DEV_URL = process.env.DOCKERY_DEV_URL || 'http://127.0.0.1:2050';
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -22,7 +22,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      // The native binary and the development container both use :6000.
+      // The native binary and the development container both use :2050.
       '/api': { target: DOCKERY_DEV_URL, changeOrigin: true },
       // docker CLI token realm — same upstream
       '/token': { target: DOCKERY_DEV_URL, changeOrigin: true },

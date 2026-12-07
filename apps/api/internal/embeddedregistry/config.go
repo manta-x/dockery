@@ -29,7 +29,7 @@ http:
     X-Content-Type-Options: [nosniff]
 auth:
   token:
-    realm: http://localhost:6000/token
+    realm: http://localhost:2050/token
 `
 
 type uploadPurge struct {

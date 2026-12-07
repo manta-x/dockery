@@ -20,7 +20,7 @@ func TestHomeDefaultsAndYAMLOverride(t *testing.T) {
 		t.Fatalf("unexpected native layout: %+v", paths)
 	}
 	bc, dockery := runtimeDefaults(paths)
-	if bc.Server.Http.Addr != "127.0.0.1:6000" {
+	if bc.Server.Http.Addr != "127.0.0.1:2050" {
 		t.Fatalf("unexpected default listener: %s", bc.Server.Http.Addr)
 	}
 	lock, err := prepareState(paths)

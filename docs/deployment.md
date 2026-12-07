@@ -26,13 +26,13 @@
 
 - 原生部署使用 Release 二进制，或用 Go 1.25+ 和 Node.js 24 从源码构建。容器部署使用 Docker 和 Compose。
 - 至少 **512 MB** 可用内存、**5 GB** 可用磁盘(随镜像增长)
-- 一个**对外可达的 HTTPS URL**(生产)或 `localhost:6000`(开发)
+- 一个**对外可达的 HTTPS URL**(生产)或 `localhost:2050`(开发)
 - 开发模式下,Docker Daemon 需要信任本地 insecure registry:
 
   ```json
   // Docker Desktop → Settings → Docker Engine
   {
-    "insecure-registries": ["localhost:6000"]
+    "insecure-registries": ["localhost:2050"]
   }
   ```
 
@@ -59,7 +59,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Docker CLI 使用 `docker login localhost:6000`。多数浏览器阻止 HTTP 端口 6000，可用反向代理提供 Web UI。
+Docker CLI 使用 `docker login localhost:2050`。浏览器访问 [http://localhost:2050](http://localhost:2050) 使用 Web UI。
 
 ---
 
@@ -76,7 +76,7 @@ Docker CLI 使用 `docker login localhost:6000`。多数浏览器阻止 HTTP 端
 4. **`EnsureAdmin`**:users 表为空时,用 `DOCKERY_ADMIN_USERNAME` / `DOCKERY_ADMIN_PASSWORD` 建第一个 admin。
    - 原生未设密码时生成随机初始密码，写入权限为 `0600` 的 `~/.dockery/admin-password`。
    - 已有用户 → 忽略 env,走正常启动
-5. **加载内嵌 Distribution**，用已有 JWKS 校验 Registry JWT。原生默认监听 `127.0.0.1:6000`，容器对外监听 `:5000`。Web UI、API 和 Registry 共用该端口。
+5. **加载内嵌 Distribution**，用已有 JWKS 校验 Registry JWT。原生默认监听 `127.0.0.1:2050`，容器对外监听 `:5000`。Web UI、API 和 Registry 共用该端口。
 
 ---
 
@@ -90,7 +90,7 @@ Docker CLI 使用 `docker login localhost:6000`。多数浏览器阻止 HTTP 端
 |---|---|---|---|
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动 | 空 DB 才生效,之后忽略 |
 | `DOCKERY_ADMIN_PASSWORD` | 随机生成 | 首次启动 | 可显式覆盖，Compose 文件要求提供该变量 |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | 总是要改 | 必须是 docker CLI 实际能访问到的 URL,例 `https://registry.example.com/token` |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:2050/token` | 总是要改 | 必须是 docker CLI 实际能访问到的 URL,例 `https://registry.example.com/token` |
 
 `DOCKERY_PUBLIC_URL`（或 `-public-url`）用于声明对外地址并生成 Token realm。显式设置的 `REGISTRY_AUTH_TOKEN_REALM` 优先。
 
@@ -105,7 +105,7 @@ Docker CLI 使用 `docker login localhost:6000`。多数浏览器阻止 HTTP 端
 | 路径 | 类型 | 默认 | 作用 |
 |---|---|---|---|
 | `server.http.network` | string | `tcp` | 绑定协议 |
-| `server.http.addr` | string | `127.0.0.1:6000` | 原生监听端口。容器默认 `0.0.0.0:5000` |
+| `server.http.addr` | string | `127.0.0.1:2050` | 原生监听端口。容器默认 `0.0.0.0:5000` |
 | `server.http.timeout` | duration | `30s` | API handler 超时 |
 | `data.database.driver` | string | `sqlite` | 目前只支持 sqlite(modernc) |
 | `data.database.source` | string | 容器: `file:/data/db/dockery.db?cache=shared&_pragma=...` | DSN;pragma 里 WAL 日志模式 + 外键约束必须保留 |
@@ -138,7 +138,7 @@ distribution 有**原生** env 替换机制:`REGISTRY_<A>_<B>_<C>=v` → `config
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | **必改**(见 §4.1) |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:2050/token` | **必改**(见 §4.1) |
 | `REGISTRY_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY` | `/data/registry` | 默认 OK;容器外挂 volume |
 | `REGISTRY_STORAGE_DELETE_ENABLED` | `true` | 必须为 true,否则 UI 删除不工作 |
@@ -212,7 +212,7 @@ server {
     proxy_http_version 1.1;
 
     location / {
-        proxy_pass http://127.0.0.1:6000;
+        proxy_pass http://127.0.0.1:2050;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -238,7 +238,7 @@ services:
     # 把容器 :5000 只绑本地,别暴露到公网
     ports: !reset []
     ports:
-      - "127.0.0.1:6000:5000"
+      - "127.0.0.1:2050:5000"
     volumes:
       - ./cookie-secure.yaml:/etc/dockery/config.yaml:ro
 ```
@@ -372,7 +372,7 @@ curl -b cookie.txt 'https://registry.example.com/api/audit?action=token.denied&l
 docker logs dockery                           # 全部
 docker logs dockery | grep dockery-api        # 后端
 docker logs dockery | grep registry           # upstream
-curl -fsS http://127.0.0.1:6000/readyz         # 服务就绪检查
+curl -fsS http://127.0.0.1:2050/readyz         # 服务就绪检查
 ```
 
 ---

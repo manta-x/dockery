@@ -44,9 +44,9 @@ make build
 ./bin/dockery
 ```
 
-First boot creates `~/.dockery/config.yml`. Dockery binds to `127.0.0.1:6000`, stores images in `~/.dockery/data/`, and stores SQLite metadata in `~/.dockery/meta.db`. Without `DOCKERY_ADMIN_PASSWORD`, it generates a password for `admin` in `~/.dockery/admin-password`. Remove that file after changing the initial password.
+First boot creates `~/.dockery/config.yml`. Dockery binds to `127.0.0.1:2050`, stores images in `~/.dockery/data/`, and stores SQLite metadata in `~/.dockery/meta.db`. Without `DOCKERY_ADMIN_PASSWORD`, it generates a password for `admin` in `~/.dockery/admin-password`. Remove that file after changing the initial password.
 
-Web browsers generally block HTTP port 6000. Docker CLI can connect directly. Use the Vite development server on port 5173 or a reverse proxy on a browser-accessible port for the Web UI.
+Open [http://localhost:2050](http://localhost:2050) to access the Web UI.
 
 On macOS, run `deploy/macos/install-service.sh` to install `/usr/local/bin/dockery` and register a system LaunchDaemon running as your user. Administrator rights are required.
 
@@ -55,14 +55,14 @@ Containers retain the existing SQLite, signing key, and Registry volume layout u
 ### Push an image
 
 ```bash
-docker login localhost:6000
-docker tag hello-world localhost:6000/demo/hello:1
-docker push localhost:6000/demo/hello:1
+docker login localhost:2050
+docker tag hello-world localhost:2050/demo/hello:1
+docker push localhost:2050/demo/hello:1
 ```
 
 ## Run in production
 
-For container deployments, pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery) — instead of building from source. Pin a concrete version tag; rolling `:latest` can surprise you. Put TLS in front (nginx / Caddy / Traefik); until then, docker clients need `localhost:6000` (or your host) in `insecure-registries`.
+For container deployments, pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery) — instead of building from source. Pin a concrete version tag; rolling `:latest` can surprise you. Put TLS in front (nginx / Caddy / Traefik); until then, docker clients need `localhost:2050` (or your host) in `insecure-registries`.
 
 ### Option A — `docker run`
 
@@ -70,7 +70,7 @@ For container deployments, pull the prebuilt image — [`ghcr.io/bizjs/dockery`]
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 6000:5000 \
+  -p 2050:5000 \
   -v /srv/dockery:/data \
   -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
   -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
@@ -132,9 +132,9 @@ Grouped by tier: **required** to boot, **common** to set in production, and **ot
 | Variable | Default | Notes |
 |---|---|---|
 | `DOCKERY_DATA_DIR` | Native `~/.dockery`, container `/data` | Also settable with `-data-dir`. |
-| `DOCKERY_LISTEN` | Native `127.0.0.1:6000`, container `0.0.0.0:5000` | Also settable with `-listen`. |
-| `DOCKERY_PUBLIC_URL` | Derived from the native listen port, or `http://localhost:6000` in the container | Public HTTP(S) origin. Also settable with `-public-url`. |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | URL distribution advertises to the docker CLI in `WWW-Authenticate`. **Must be reachable from the CLI** — e.g. `https://registry.example.com/token`. Wrong value → `docker push` 401s. |
+| `DOCKERY_LISTEN` | Native `127.0.0.1:2050`, container `0.0.0.0:5000` | Also settable with `-listen`. |
+| `DOCKERY_PUBLIC_URL` | Derived from the native listen port, or `http://localhost:2050` in the container | Public HTTP(S) origin. Also settable with `-public-url`. |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:2050/token` | URL distribution advertises to the docker CLI in `WWW-Authenticate`. **Must be reachable from the CLI** — e.g. `https://registry.example.com/token`. Wrong value → `docker push` 401s. |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | First-boot admin username. Only used when the users table is empty. |
 | `DOCKERY_IMAGE` *(compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a concrete tag, e.g. `ghcr.io/bizjs/dockery:0.1.0`. |
 
@@ -190,7 +190,7 @@ DOCKERY_ADMIN_PASSWORD='change-me' make run
 cd apps/web-ui && npx --yes pnpm@9 install && npx --yes pnpm@9 dev
 ```
 
-Vite reloads the UI on `:5173` and proxies API and Registry requests to `:6000`.
+Vite reloads the UI on `:5173` and proxies API and Registry requests to `:2050`.
 
 ## Releases
 
