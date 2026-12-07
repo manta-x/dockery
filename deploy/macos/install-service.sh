@@ -40,5 +40,9 @@ if sudo launchctl print "$service" >/dev/null 2>&1; then
 fi
 sudo install -o root -g wheel -m 0755 "$binary" /usr/local/bin/dockery
 sudo install -o root -g wheel -m 0644 "$plist" "$target"
+session_service="gui/$(id -u)/local.dockery.session"
+if launchctl print "$session_service" >/dev/null 2>&1; then
+  launchctl bootout "$session_service"
+fi
 sudo launchctl enable "$service"
 sudo launchctl bootstrap system "$target"
