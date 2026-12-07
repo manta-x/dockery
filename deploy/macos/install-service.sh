@@ -31,6 +31,9 @@ plutil -insert StandardErrorPath -string /var/log/dockery.log "$plist"
 plutil -lint "$plist"
 
 sudo -v
+sudo touch /var/log/dockery.log
+sudo chown "$(id -un):$(id -gn)" /var/log/dockery.log
+sudo chmod 0640 /var/log/dockery.log
 sudo install -d -o root -g wheel -m 0755 /usr/local/bin
 if sudo launchctl print "$service" >/dev/null 2>&1; then
   sudo launchctl bootout "$service"
