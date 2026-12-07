@@ -3,11 +3,8 @@ package biz
 import "sync/atomic"
 
 // Maintenance is a process-global flag indicating that Dockery is in a
-// read-only / no-mutation window — currently used only to gate UI-side
-// writes during a garbage-collect run. The registry process itself is
-// stopped during GC, so docker CLI pushes / deletes will fail naturally
-// with a connection error; this flag is the UI's early-rejection path
-// so operators see a clean 503 instead of a confusing upstream error.
+// read-only window. The UI rejects deletes while garbage collection is
+// running, and the registry's maintenance gate handles CLI traffic.
 type Maintenance struct {
 	active atomic.Bool
 }

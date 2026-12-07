@@ -10,6 +10,7 @@ import (
 	"api/internal/biz"
 	"api/internal/conf"
 	"api/internal/data"
+	"api/internal/embeddedregistry"
 	"api/internal/server"
 	"api/internal/service"
 	"github.com/bizjs/kratoscarf/auth/session"
@@ -24,7 +25,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, logger log.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, registry *embeddedregistry.Registry, mainBootstrapPasswordFile bootstrapPasswordFile, logger log.Logger) (*kratos.App, func(), error) {
 	systemService := service.NewSystemService()
 	dataData, cleanup, err := data.NewData(confData, logger)
 	if err != nil {
@@ -63,10 +64,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	registryAuthRealm := biz.NewRegistryAuthRealm(dockery)
 	tagGuardService := service.NewTagGuardService(registryPolicyBiz, tokenIssuer, auditUsecase, registryUpstreamURL, registryAuthRealm)
 	tokenService := service.NewTokenService(userUsecase, permissionUsecase, tokenIssuer, auditUsecase)
-	gcConfig := biz.NewGCConfigFromConf(dockery)
+	bizGCConfig := gcConfig(dockery, registry)
 	reconcilerConfig := biz.NewReconcilerConfigFromConf(dockery)
 	reconciler := biz.NewReconciler(repoMetaUsecase, client, auditUsecase, reconcilerConfig, logger)
-	gcRunner := biz.NewGCRunner(gcConfig, maintenance, auditUsecase, repoMetaUsecase, reconciler, logger)
+	gcRunner := biz.NewGCRunner(bizGCConfig, maintenance, auditUsecase, repoMetaUsecase, reconciler, logger)
 	imageIndexRepo := data.NewImageIndexRepo(dataData)
 	imageIndexUsecase := biz.NewImageIndexUsecase(imageIndexRepo, client, repoMetaUsecase, logger)
 	namespaceRepo := data.NewNamespaceRepo(dataData)
@@ -106,7 +107,11 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	config := biz.NewSessionConfigFromConf(dockery)
 	manager := biz.NewSessionManager(memoryStore, config)
 	httpServer := server.NewHTTPServer(confServer, services, manager, logger)
-	app := newApp(logger, httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, backupUsecase, dockery)
+	app, err := newApp(logger, httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, backupUsecase, dockery, registry, webhookSecret, mainBootstrapPasswordFile)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	return app, func() {
 		cleanup()
 	}, nil

@@ -24,7 +24,6 @@ var ProviderSet = wire.NewSet(
 	NewPermissionUsecase,
 	NewAuditUsecase,
 	NewMaintenance,
-	NewGCConfigFromConf,
 	NewGCRunner,
 	NewWebhookSecretConfigFromConf,
 	NewWebhookSecret,

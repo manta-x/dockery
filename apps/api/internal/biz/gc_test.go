@@ -296,7 +296,7 @@ func TestPruneEmptyRepos_RemovesEmptyAndKeepsTagged(t *testing.T) {
 	}, NewMaintenance(), NewAuditUsecase(&fakeAuditRepo{}, log.NewStdLogger(discard{})), nil, nil,
 		log.NewStdLogger(discard{}), func(context.Context, string, ...string) (string, error) { return "", nil })
 
-	pruned, err := r.pruneEmptyRepos()
+	pruned, err := r.pruneEmptyRepos(context.Background())
 	if err != nil {
 		t.Fatalf("prune: %v", err)
 	}
@@ -340,7 +340,7 @@ func TestPruneEmptyRepos_MissingRootIsNoOp(t *testing.T) {
 	}, NewMaintenance(), NewAuditUsecase(&fakeAuditRepo{}, log.NewStdLogger(discard{})), nil, nil,
 		log.NewStdLogger(discard{}), func(context.Context, string, ...string) (string, error) { return "", nil })
 
-	pruned, err := r.pruneEmptyRepos()
+	pruned, err := r.pruneEmptyRepos(context.Background())
 	if err != nil {
 		t.Fatalf("missing root should be no-op, got err=%v", err)
 	}

@@ -117,6 +117,8 @@ type DockeryRegistry struct {
 	// into /v2/ (reconciler, meta refresh, proxy). Default:
 	// http://127.0.0.1:5001.
 	UpstreamURL string `json:"upstream_url" yaml:"upstream_url"`
+	// FilesystemRoot controls the embedded registry's default local storage.
+	FilesystemRoot string `json:"filesystem_root" yaml:"filesystem_root"`
 }
 
 // DockeryReconciler tunes the background drift-detector that keeps

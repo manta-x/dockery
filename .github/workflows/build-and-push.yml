@@ -141,13 +141,56 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
+  native:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      APP_VERSION: ${{ needs.build.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.release_tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - name: Build embedded Web UI
+        run: make web PNPM=pnpm
+      - name: Build native archives
+        run: |
+          mkdir -p bin release
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os=${target%/*}
+            arch=${target#*/}
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go -C apps/api build -mod=readonly \
+              -tags dockery_ui -ldflags "-s -w -X main.Version=$APP_VERSION" \
+              -o ../../bin/dockery ./cmd/api
+            tar -C bin -czf "release/dockery-$os-$arch.tar.gz" dockery
+          done
+          cd release
+          sha256sum ./*.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dockery-binaries
+          path: release/
+          if-no-files-found: error
+
   # --- Changelog + GitHub Release (semi-automatic via git-cliff) ---
   #
   # Separate job: only runs if `build` fully succeeded, so we never
   # announce a broken image. Being its own job, it's independently
   # re-runnable — recover a missed CHANGELOG without a rebuild.
   release:
-    needs: build
+    needs: [build, native]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -180,11 +223,17 @@ jobs:
         env:
           OUTPUT: RELEASE_NOTES.md
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: dockery-binaries
+          path: release
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           body_path: ${{ github.workspace }}/RELEASE_NOTES.md
+          files: release/*
+          fail_on_unmatched_files: true
 
       # Fresh checkout of main so we commit to the branch tip, not the
       # tag ref. Full depth so the push-retry rebase below has a merge

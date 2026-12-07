@@ -7,11 +7,11 @@ Guidance for Claude Code working in this repository.
 ## Repository layout
 
 - `apps/web-ui/` — React 19 + TypeScript SPA (Vite / rolldown-vite, Tailwind v4, shadcn/ui, React Router v7). All browser code lives here.
-- `apps/api/` — Go 1.25 + Kratos v2 + [kratoscarf](https://github.com/bizjs/kratoscarf) backend. Single static binary (`dockery-api`). ent ORM on SQLite (`modernc.org/sqlite`, no CGO).
-- `docker/` — `Dockerfile` (four-stage: ui-builder / api-builder / registry-src / runtime) and `rootfs/` (nginx, supervisord, registry `config.yml`, api `config.yaml` dropped into the container image).
-- `docker-compose.dev.yaml` — local build+run of the all-in-one image from source; driven by `make dev`. Binds host `:5001` → container `:5000`, dev-isolated `dockery-dev-data` volume.
+- `apps/api/` — Go 1.25 + Kratos v2 + [kratoscarf](https://github.com/bizjs/kratoscarf) backend. Go API linked with Distribution into the `dockery` executable. ent ORM on SQLite (`modernc.org/sqlite`, no CGO).
+- `docker/Dockerfile` — builds and runs the same `dockery` executable on Alpine. `docker/rootfs/` contains configuration examples from the previous process layout.
+- `docker-compose.dev.yaml` — local build+run of the all-in-one image from source; driven by `make dev`. Binds host `:6000` → container `:5000`, dev-isolated `dockery-dev-data` volume.
 - `docker-compose.ghcr.yml` — consumer-side deploy: pulls the prebuilt `ghcr.io/bizjs/dockery` image instead of building. The README quickstart points here for production.
-- `Makefile` (repo root) — `make dev` / `dev-logs` / `dev-down` / `dev-reset` wrap the dev compose stack.
+- `Makefile` (repo root) — `make build` embeds the UI and produces `bin/dockery`. `make run` runs it natively. `make dev` and related targets use Compose.
 - `docs/dockery-design.md` — authoritative design doc (CN).
 - `docs/distribution-analysis.md` — upstream Distribution Registry behavior reference.
 - `.github/workflows/build-and-push.yml` — builds & pushes `ghcr.io/<owner>/<repo>` on `v*` tags (multi-arch: `linux/amd64,linux/arm64`).
@@ -24,7 +24,7 @@ Not in repo yet (planned): pnpm workspace root.
 
 ```bash
 pnpm install
-pnpm dev              # Vite on :5173; proxies /api /token /v2 → :5001 (make dev stack or make run api)
+pnpm dev              # Vite on :5173; proxies /api /token /v2 → :6000 (native or Compose by default)
 pnpm build            # tsc -b && vite build
 pnpm lint
 pnpm test             # vitest (jsdom)
@@ -52,25 +52,16 @@ go test ./...
 
 ```bash
 make dev DOCKERY_ADMIN_PASSWORD=changeme
-open http://localhost:5001      # first login: admin / changeme
+docker login localhost:6000    # first login: admin / changeme
 ```
 
-Docker daemon needs `"insecure-registries": ["localhost:5001"]` until TLS lands.
+Docker daemon needs `"insecure-registries": ["localhost:6000"]` until TLS lands.
 
-## Architecture (single container)
+## Architecture
 
-Three long-running processes managed by **supervisord** (PID 1, priorities 10/20/30):
+The native executable serves the web assets, API, `/token` and `/v2/` on one public listener. Distribution verifies Ed25519 tokens using the generated JWKS. Manifest writes pass through Dockery's tag guard. Direct Registry calls and event notifications use an ephemeral loopback listener. The public listener blocks the internal event route.
 
-1. `dockery-api` (`:3001`) — SQLite at `/data/db/dockery.db`, Ed25519 key at `/data/config/jwt-private.pem`, JWKS at `/data/config/jwt-jwks.json`. Runs first.
-2. `registry` (distribution 3.1.0, `:5001`) — polls for `jwt-jwks.json` + `webhook-secret` (200 ms × ~150, ~30 s timeout) before `exec`; the startup wrapper `sed`-substitutes `__WEBHOOK_SECRET__` into a `/run/registry-config.yml` copy so the baked image never ships a known secret. Validates incoming tokens via `auth.token.jwks`; POSTs `push`/`pull`/`delete` events to `http://127.0.0.1:3001/api/internal/registry-events` via the `notifications.endpoints` block.
-3. `nginx` (`:5000` → host `:5001`) — sole public port. Routes:
-   - `/` → static UI (`/usr/share/nginx/html`)
-   - `/api/*`, `/token`, `/healthz`, `/readyz` → `:3001`
-   - `/v2/*` → `:5001`
-
-Two auth paths share one permission model:
-- **Docker CLI**: `docker push` → nginx → registry returns 401 with `WWW-Authenticate: Bearer realm=…/token` → docker hits `/token` (Basic Auth) → dockery-api signs an Ed25519 JWT with scoped `access` claim → registry verifies via JWKS.
-- **Web UI**: browser → nginx → `/api/registry/*` on dockery-api → (session check) → mints short-lived admin-scoped JWT for itself → forwards to `127.0.0.1:5001` → filters catalog by repo patterns before returning.
+The default native state directory is `~/.dockery`, with `config.yml`, `meta.db`, and registry blobs in `data/`. The container uses `/data` with the same SQLite, signing key and registry volume layout. Embedded garbage collection drains Registry operations before running Distribution's mark-and-sweep, then reconciles the catalog cache.
 
 ### Catalog cache (repo_meta)
 
@@ -123,10 +114,10 @@ shadcn/ui in `components/ui/` (added via `pnpm ui`). Tailwind v4 via `@tailwindc
 
 **Runtime (container / compose)**:
 - `DOCKERY_ADMIN_USERNAME` (default `admin`) — first-boot admin account name.
-- `DOCKERY_ADMIN_PASSWORD` (**required on first boot**, otherwise api fatals) — first-boot admin password.
-- `REGISTRY_AUTH_TOKEN_REALM` (default `http://localhost:5001/token`) — URL the docker CLI reaches back to for tokens; must match the external URL of the Dockery deployment.
+- `DOCKERY_ADMIN_PASSWORD` — optional first-boot admin password override.
+- `REGISTRY_AUTH_TOKEN_REALM` (default `http://localhost:6000/token`) — URL the docker CLI reaches back to for tokens; must match the external URL of the Dockery deployment.
 - `REGISTRY_STORAGE_*` — passed through to distribution (S3 etc.).
-- `DOCKERY_OTEL_ENDPOINT` (default **unset** → telemetry disabled) — OTLP/HTTP endpoint for distribution's built-in tracing, e.g. `http://jaeger:4318`. Set it to opt in. Dockerfile pins `OTEL_SDK_DISABLED=true` so the default container stays silent (otherwise distribution v3 spams `connection refused` against `localhost:4318`); the registry wrapper flips that when this var is present and exports `OTEL_EXPORTER_OTLP_ENDPOINT` to it.
+- `DOCKERY_OTEL_ENDPOINT` (default **unset** → telemetry disabled) — OTLP/HTTP endpoint for distribution's built-in tracing, e.g. `http://jaeger:4318`. Set it to opt in. The embedded Registry sends OTLP/HTTP tracing only when this variable is set.
 
 **Build-time (Vite, `apps/web-ui/.env*`)**: `VITE_REGISTRY_URL` (falls back to `window.location.origin`), plus a few legacy `VITE_*` flags retained for now.
 

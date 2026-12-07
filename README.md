@@ -1,6 +1,6 @@
 # Dockery
 
-自托管 Docker Registry —— **Distribution v3.1.0 + React UI + 账户/权限 + 单镜像**。一个容器跑 registry、API、Web UI，同一个 nginx 端口对外。面向小团队 / 个人开发者。
+自托管 Docker Registry。一个可执行文件运行 Distribution 3.1.0、Dockery API 和 React Web UI，通过同一端口提供服务。
 
 [English](./README_EN.md) · [部署指南](./docs/deployment.md) · [设计文档](./docs/dockery-design.md) · [变更日志](./CHANGELOG.md)
 
@@ -11,7 +11,7 @@
 - 🔑 Ed25519 短命 registry JWT（默认 5 分钟，registry 通过 JWKS 验签）
 - 🛡️ 可动态启用 Tag 防覆盖：现有 tag 不得移动到不同 digest（默认关闭）
 - 🌐 React 19 UI：登录、角色守卫、用户 & 权限管理、改密
-- 🐳 一个镜像、一个端口、SQLite + 文件系统 blob；备份只需 `/data`
+- 📁 单个可执行文件、单个公开端口，SQLite 和镜像默认保存在数据目录
 
 **v0.1 不做**：镜像扫描、cosign 签名、复制、多租户、HA、代理缓存。
 
@@ -37,25 +37,32 @@
 
 ## 快速开始
 
+从源码构建需要 Go 1.25+ 和 Node.js 24。也可以解压 Release 中与系统和 CPU 架构匹配的归档。
+
 ```bash
-# Docker Desktop → 设置 → Docker Engine: "insecure-registries": ["localhost:5001"]
-make dev DOCKERY_ADMIN_PASSWORD='change-me'   # 本地构建镜像并启动整套
-open http://localhost:5001      # 用 admin / change-me 登录
+make build
+./bin/dockery
 ```
 
-`DOCKERY_ADMIN_PASSWORD` 只在 `/data` 首次初始化时生效。TLS 请自挂反向代理（M4 会内置）。
+首次启动会创建 `~/.dockery/config.yml`。默认在 `127.0.0.1:6000` 监听，镜像写入 `~/.dockery/data/`，SQLite 写入 `~/.dockery/meta.db`。如果没有提供 `DOCKERY_ADMIN_PASSWORD`，用 `~/.dockery/admin-password` 中生成的密码登录 `admin`。完成改密后可删除初始密码文件。
+
+多数浏览器会阻止直接访问 HTTP 端口 6000。Docker CLI 可以直接连接。开发时可通过下文的 Vite 端口 5173 访问 UI，部署时可在浏览器可用的端口上配置反向代理。
+
+macOS 开机启动可运行 `deploy/macos/install-service.sh`。脚本会安装到 `/usr/local/bin/dockery` 并注册以当前用户运行的系统 LaunchDaemon，需要管理员授权。
+
+容器部署使用 `/data`，可以复用已有 SQLite、密钥和镜像卷。切换前先停止旧实例。
 
 ### 推送镜像
 
 ```bash
-docker login localhost:5001
-docker tag hello-world localhost:5001/demo/hello:1
-docker push localhost:5001/demo/hello:1
+docker login localhost:6000
+docker tag hello-world localhost:6000/demo/hello:1
+docker push localhost:6000/demo/hello:1
 ```
 
 ## 正式部署
 
-生产环境直接拉预构建镜像 —— [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery),不要从源码构建。**生产必须钉具体版本号**,别用滚动的 `:latest`。TLS 请自挂反向代理(nginx / Caddy / Traefik);未启用 TLS 时,docker 客户端要把 `localhost:5001`(或实际地址)加进 `insecure-registries`。
+容器部署可拉预构建镜像 —— [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery),不要从源码构建。**生产必须钉具体版本号**,别用滚动的 `:latest`。TLS 请自挂反向代理(nginx / Caddy / Traefik);未启用 TLS 时,docker 客户端要把 `localhost:6000`(或实际地址)加进 `insecure-registries`。
 
 ### 方式 A —— `docker run`
 
@@ -63,7 +70,7 @@ docker push localhost:5001/demo/hello:1
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 5001:5000 \
+  -p 6000:5000 \
   -v /srv/dockery:/data \
   -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
   -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
@@ -85,7 +92,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-首次启动会用 `DOCKERY_ADMIN_PASSWORD` 创建 admin,之后这个环境变量被忽略(改密去 UI 或用 `dockery-api user passwd`)。
+首次启动会用 `DOCKERY_ADMIN_PASSWORD` 创建 admin,之后这个环境变量被忽略(改密去 UI 或用 `dockery user passwd`)。
 
 ## 用户与权限管理
 
@@ -94,12 +101,12 @@ docker compose -f docker-compose.ghcr.yml up -d
 **CLI 备用**（无需启动 HTTP 服务）：
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42     # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec -it dockery dockery user list
+docker exec -it dockery dockery user create alice write
+docker exec -it dockery dockery user grant  alice 'alice/*,shared/app'
+docker exec -it dockery dockery user passwd alice
+docker exec -it dockery dockery user revoke 42     # permission id
+docker exec -it dockery dockery user delete alice
 ```
 
 系统会拒绝删除或降级最后一个 admin。
@@ -118,13 +125,16 @@ docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
 
 | 变量 | 说明 |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | 首次启动的 admin 密码。`/data` 为空时必填,之后忽略。空 DB + 未设 → api 故意 fatal(不随机生成密码,避免日志泄漏)。 |
+| `DOCKERY_ADMIN_PASSWORD` | 可选。首次启动时覆盖生成的管理员密码。Compose 文件会要求提供初始密码。 |
 
 **常用**(生产)
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | distribution 在 `WWW-Authenticate` 里告诉 docker CLI 去哪拿 JWT。**必须是 docker CLI 实际能访问到的 URL**,例 `https://registry.example.com/token`。填错 → `docker push` 401。 |
+| `DOCKERY_DATA_DIR` | 原生 `~/.dockery`，容器 `/data` | 也可通过 `-data-dir` 设置。 |
+| `DOCKERY_LISTEN` | 原生 `127.0.0.1:6000`，容器 `0.0.0.0:5000` | 也可通过 `-listen` 设置。 |
+| `DOCKERY_PUBLIC_URL` | 原生根据监听端口生成，容器 `http://localhost:6000` | 对外 HTTP(S) 地址。也可通过 `-public-url` 设置。 |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | distribution 在 `WWW-Authenticate` 里告诉 docker CLI 去哪拿 JWT。**必须是 docker CLI 实际能访问到的 URL**,例 `https://registry.example.com/token`。填错 → `docker push` 401。 |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动的 admin 用户名。users 表为空才生效。 |
 | `DOCKERY_IMAGE` *(仅 compose)* | `ghcr.io/bizjs/dockery:latest` | 固定镜像 tag,例如 `ghcr.io/bizjs/dockery:0.1.0`。 |
 
@@ -132,9 +142,9 @@ docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
 
 | 变量 | 说明 |
 |---|---|
-| `REGISTRY_STORAGE_*` | 原样透传给 distribution,切 S3 / OSS / Azure 等存储后端。见 [distribution 配置文档](https://distribution.github.io/distribution/about/configuration/)。 |
+| `REGISTRY_STORAGE_*` | 配置 Distribution 存储,切 S3 / OSS / Azure 等存储后端。见 [distribution 配置文档](https://distribution.github.io/distribution/about/configuration/)。 |
 | 其他 `REGISTRY_*` | `REGISTRY_<SECTION>_<FIELD>` 都会被 distribution 消费(日志级别、HTTP header 等)。 |
-| `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP 遥测端点,例如 `http://jaeger:4318`。**默认不设,遥测关闭**。distribution v3 默认会往 `localhost:4318` 刷 traces,不开收集器就会持续打 `connection refused`;Dockerfile 因此固定 `OTEL_SDK_DISABLED=true`,只有设置本变量时才打开并把 `OTEL_EXPORTER_OTLP_ENDPOINT` 指过去。 |
+| `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP 端点，例如 `http://jaeger:4318`。设置后启用 Registry 请求追踪。 |
 
 其余项(token TTL、issuer、session cookie 等)在 `docker/rootfs/etc/dockery/config.yaml`(打到镜像里);需要定制就挂自己的 `config.yaml` 到 `/etc/dockery/`。
 
@@ -171,40 +181,20 @@ volumes:
 
 ## 架构
 
-```
-           外部 :5001 (host → :5000 container)
-                       │
-                   [ nginx ]
-    ┌────────────┬────────┬────────────┐
-    │            │        │            │
-   / 静态     /token   /api/*       /v2/*
-    │            │        │            │
- web-ui    dockery-api :3001   distribution :5001
-                 ▲                    ▲
-                 └── manifest PUT ────┘  其它 /v2/* 直达 registry
-                 │                    ▲
-                 ├── SQLite           │
-                 ├── jwt-private.pem  │
-                 └── jwt-jwks.json ───┘  registry 用 JWKS 验签
-```
-
-容器内三个进程由 supervisord 编排。完整设计见 [`docs/dockery-design.md`](./docs/dockery-design.md)。
+`dockery` 用一个公开端口托管 Web UI、`/api/`、`/token` 和 `/v2/`。Registry 在 Go 进程内验签并处理 OCI 请求。Manifest 写入先经过标签防覆盖逻辑；内部调用通过仅监听回环地址的端口访问 Registry。进程内 GC 会先排空 Registry 正在处理的请求，再扫描和清理镜像存储。
 
 ## 本地开发
 
 ```bash
-# 整套后端（api + registry + nginx，:5001，从源码构建）
-make dev DOCKERY_ADMIN_PASSWORD='change-me'
-
-# 前端热重载（:5173，/api /token /v2 都代理到 :5001）
-cd apps/web-ui && pnpm install && pnpm dev
+DOCKERY_ADMIN_PASSWORD='change-me' make run
+cd apps/web-ui && npx --yes pnpm@9 install && npx --yes pnpm@9 dev
 ```
 
-只改 Go 代码时也可以裸跑 `cd apps/api && make run`（同样监听 :5001，与 `make dev` 二选一）。
+前端在 `:5173` 热重载，并把 API 和 Registry 请求代理到 `:6000`。
 
 ## 发布
 
-打 `v*` tag → GitHub Actions 构建并推送 `ghcr.io/<owner>/<repo>:<version>` 与 `:latest`（linux/amd64 + linux/arm64）。
+`v*` tag 触发 GitHub Actions，构建 macOS 和 Linux 的 amd64、arm64 二进制归档及校验和，同时推送 Linux 多架构容器镜像。
 
 ## 致谢
 

@@ -15,16 +15,23 @@ import (
 	"github.com/go-kratos/kratos/v2/log"
 )
 
+// EmbeddedGC collects registry storage while holding exclusive access.
+type EmbeddedGC interface {
+	WithExclusiveAccess(context.Context, func(context.Context) (string, error)) (string, error)
+	Collect(context.Context, bool) (string, error)
+}
+
 // GCConfig pins the external-command paths GCRunner shells out to. The
 // defaults target the paths baked into the Dockery container image;
 // tests override via the constructor.
 type GCConfig struct {
-	SupervisorctlBin string        // e.g. /usr/bin/supervisorctl
-	SupervisordConf  string        // e.g. /etc/supervisord.conf
-	RegistryBin      string        // e.g. /usr/local/bin/registry
-	RegistryConf     string        // e.g. /etc/docker/registry/config.yml
-	ServiceName      string        // supervisord program name, e.g. "registry"
-	DeleteUntagged   bool          // pass --delete-untagged to garbage-collect
+	Embedded         EmbeddedGC
+	SupervisorctlBin string // e.g. /usr/bin/supervisorctl
+	SupervisordConf  string // e.g. /etc/supervisord.conf
+	RegistryBin      string // e.g. /usr/local/bin/registry
+	RegistryConf     string // e.g. /etc/docker/registry/config.yml
+	ServiceName      string // supervisord program name, e.g. "registry"
+	DeleteUntagged   bool   // pass --delete-untagged to garbage-collect
 	// RegistryRootDir is the filesystem root used by distribution's
 	// filesystem driver (`storage.filesystem.rootdirectory` in its
 	// config.yml, default /data/registry). GCRunner reads this to
@@ -76,9 +83,8 @@ func defaultRunner(ctx context.Context, name string, args ...string) (string, er
 	return string(out), err
 }
 
-// GCRunner orchestrates: set maintenance flag → stop registry →
-// `registry garbage-collect` → start registry → clear flag →
-// resync the repo_meta cache.
+// GCRunner enters maintenance, collects storage with registry traffic paused,
+// then re-syncs its repo_meta cache.
 // At most one run at a time (single-flight via mu.TryLock).
 type GCRunner struct {
 	cfg        GCConfig
@@ -113,10 +119,8 @@ func newGCRunnerWithRunner(cfg GCConfig, mode *Maintenance, audit *AuditUsecase,
 	}
 }
 
-// Run executes one GC cycle. Single-flight: concurrent callers get
-// ErrGCAlreadyRunning. The maintenance flag is set for the entire
-// duration (including the restart phase) so the UI keeps rejecting
-// writes until the registry is back up.
+// Run executes one GC cycle. Concurrent callers get ErrGCAlreadyRunning.
+// The UI rejects writes for the whole cycle.
 func (r *GCRunner) Run(ctx context.Context, actor, clientIP string) (*GCResult, error) {
 	if !r.mu.TryLock() {
 		return nil, ErrGCAlreadyRunning
@@ -211,29 +215,24 @@ func (r *GCRunner) resyncCache(ctx context.Context, actor, clientIP string) {
 // leaves those behind, causing /v2/_catalog to list "zombie" repos
 // with zero tags forever.
 func (r *GCRunner) doRun(ctx context.Context) (string, error) {
+	if r.cfg.Embedded != nil {
+		return r.cfg.Embedded.WithExclusiveAccess(ctx, func(ctx context.Context) (string, error) {
+			out, err := r.cfg.Embedded.Collect(ctx, r.cfg.DeleteUntagged)
+			if err != nil {
+				return out, fmt.Errorf("garbage-collect: %w", err)
+			}
+			return out + r.pruneAfterGC(ctx), nil
+		})
+	}
 	if out, err := r.supervisor(ctx, "stop", r.cfg.ServiceName); err != nil {
 		return out, fmt.Errorf("supervisorctl stop: %w (output: %s)", err, strings.TrimSpace(out))
 	}
 
 	gcOut, gcErr := r.garbageCollect(ctx)
 
-	// Prune only runs when GC succeeded. A failed GC could leave the
-	// layout in a half-swept state; we'd rather leave repos alone than
-	// accidentally wipe data.
 	var pruneOut string
-	if gcErr == nil && r.cfg.PruneEmptyRepos {
-		pruned, err := r.pruneEmptyRepos()
-		if err != nil {
-			// Non-fatal: log + surface in output but don't fail the whole run.
-			r.log.Errorf("prune empty repos: %v", err)
-			pruneOut = "\n\nprune warning: " + err.Error()
-		}
-		if len(pruned) > 0 {
-			pruneOut = fmt.Sprintf("\n\npruned %d empty repositor%s:\n  %s",
-				len(pruned),
-				pluralY(len(pruned)),
-				strings.Join(pruned, "\n  "))
-		}
+	if gcErr == nil {
+		pruneOut = r.pruneAfterGC(ctx)
 	}
 
 	startOut, startErr := r.supervisor(ctx, "start", r.cfg.ServiceName)
@@ -256,6 +255,24 @@ func (r *GCRunner) doRun(ctx context.Context) (string, error) {
 	return combined, nil
 }
 
+// Distribution leaves empty repository directories visible in the catalog.
+func (r *GCRunner) pruneAfterGC(ctx context.Context) string {
+	if !r.cfg.PruneEmptyRepos || ctx.Err() != nil {
+		return ""
+	}
+	pruned, err := r.pruneEmptyRepos(ctx)
+	var output string
+	if err != nil {
+		r.log.Errorf("prune empty repos: %v", err)
+		output = "\n\nprune warning: " + err.Error()
+	}
+	if len(pruned) > 0 {
+		output += fmt.Sprintf("\n\npruned %d empty repositor%s:\n  %s",
+			len(pruned), pluralY(len(pruned)), strings.Join(pruned, "\n  "))
+	}
+	return output
+}
+
 // pruneEmptyRepos walks <RegistryRootDir>/docker/registry/v2/repositories
 // and removes any repo whose _manifests/tags/ directory is empty, then
 // cleans up now-empty namespace parents. Returns the repo names
@@ -265,7 +282,7 @@ func (r *GCRunner) doRun(ctx context.Context) (string, error) {
 // _manifests/ child. This matches distribution's on-disk layout and
 // correctly handles nested names like alice/team/app (only the leaf
 // is a repo; the ancestors are namespace dirs).
-func (r *GCRunner) pruneEmptyRepos() ([]string, error) {
+func (r *GCRunner) pruneEmptyRepos(ctx context.Context) ([]string, error) {
 	if r.cfg.RegistryRootDir == "" {
 		return nil, nil
 	}
@@ -285,6 +302,9 @@ func (r *GCRunner) pruneEmptyRepos() ([]string, error) {
 	walkErr := filepath.WalkDir(reposRoot, func(path string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if !d.IsDir() || path == reposRoot {
 			return nil
@@ -319,6 +339,9 @@ func (r *GCRunner) pruneEmptyRepos() ([]string, error) {
 	}
 
 	for _, rel := range emptyRepos {
+		if err := ctx.Err(); err != nil {
+			return emptyRepos, err
+		}
 		if err := os.RemoveAll(filepath.Join(reposRoot, rel)); err != nil {
 			return emptyRepos, fmt.Errorf("remove %s: %w", rel, err)
 		}

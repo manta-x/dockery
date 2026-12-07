@@ -2,6 +2,8 @@
 
 > 本文档是 Dockery 的权威设计参考。关于 upstream Distribution Registry 的行为细节，见姐妹文档 [`distribution-analysis.md`](./distribution-analysis.md)，本文不重复抄写。
 
+> 当前交付为单个 Go 二进制。Distribution 在进程内提供 `/v2/`，Go HTTP 路由替代原 Nginx 分流，UI 随二进制分发。本文后续 Nginx 和 supervisord 示例描述原容器架构，当前运行参数见《[部署指南](./deployment.md)》。
+
 ## 1. 定位与能力边界
 
 ### 1.1 一句话

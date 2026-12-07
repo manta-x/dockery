@@ -67,3 +67,35 @@ jobs:
       - run: go vet ./...
       # `make test` runs the suite minus the ent-generated package.
       - run: make test
+
+  native:
+    name: dockery · single-binary build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web-ui/pnpm-lock.yaml
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - run: make build PNPM=pnpm
+      - name: Verify embedded UI and Registry
+        run: |
+          state=$(mktemp -d)
+          DOCKERY_ADMIN_PASSWORD=ci-smoke-only ./bin/dockery \
+            -data-dir "$state" -listen 127.0.0.1:15001 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused \
+            http://localhost:15001/readyz
+          curl --fail --silent http://localhost:15001/ | grep -q '<title>Dockery</title>'
+          curl --silent --dump-header "$state/headers" --output /dev/null http://localhost:15001/v2/
+          grep -qi 'www-authenticate: Bearer realm="http://localhost:15001/token"' "$state/headers"

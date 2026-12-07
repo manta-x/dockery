@@ -1,0 +1,10 @@
+.git
+.claude
+.env
+bin
+data
+apps/api/bin
+apps/api/data
+apps/api/internal/web/dist
+apps/web-ui/dist
+apps/web-ui/node_modules

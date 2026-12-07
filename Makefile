@@ -1,39 +1,37 @@
-# Dockery root Makefile — local dev orchestration.
-#
-# `make dev` builds the all-in-one image from your working tree and runs
-# the full stack (Web UI + dockery-api + distribution registry behind
-# nginx) via docker-compose.dev.yaml. Build-and-run: re-run `make dev`
-# after code changes to rebuild.
-
+# Build and run Dockery as one native executable. Compose uses the same executable.
+PNPM ?= npx --yes pnpm@9
+APP_VERSION ?= $(shell git describe --tags --always)
 COMPOSE_DEV := docker compose -f docker-compose.dev.yaml
 
-# First-boot admin password for the dev instance. Override on the CLI:
-#   make dev DOCKERY_ADMIN_PASSWORD=hunter2
-DOCKERY_ADMIN_PASSWORD ?= changeme
-export DOCKERY_ADMIN_PASSWORD
+.PHONY: build web run dev dev-logs dev-down dev-reset help
 
-.PHONY: dev
-# build + start the full local dev stack (detached)
+# Build the web bundle and link it with the API and Registry.
+build: web
+	mkdir -p bin
+	CGO_ENABLED=0 go -C apps/api build -mod=readonly -tags dockery_ui -ldflags "-s -w -X main.Version=$(APP_VERSION)" -o ../../bin/dockery ./cmd/api
+
+# Build UI assets for go:embed.
+web:
+	$(PNPM) --dir apps/web-ui install --frozen-lockfile
+	APP_VERSION="$(APP_VERSION)" $(PNPM) --dir apps/web-ui run build --outDir ../api/internal/web/dist --emptyOutDir
+
+# Build and run the native executable in the foreground.
+run: build
+	./bin/dockery
+
+# Build and start the container on port 6000.
 dev:
-	$(COMPOSE_DEV) up --build -d
-	@echo ''
-	@echo 'Dockery dev is up → http://localhost:5001  (login: admin / $(DOCKERY_ADMIN_PASSWORD))'
-	@echo '  logs:  make dev-logs'
-	@echo '  stop:  make dev-down     (keeps data)'
-	@echo '  reset: make dev-reset    (wipes the dev volume)'
+	DOCKERY_ADMIN_PASSWORD="$${DOCKERY_ADMIN_PASSWORD:-changeme}" $(COMPOSE_DEV) up --build -d
 
-.PHONY: dev-logs
-# follow logs of the running dev stack
+# Follow logs of the running development container.
 dev-logs:
 	$(COMPOSE_DEV) logs -f
 
-.PHONY: dev-down
-# stop the dev stack (keeps the dev data volume)
+# Stop the development container and keep data.
 dev-down:
 	$(COMPOSE_DEV) down
 
-.PHONY: dev-reset
-# stop the dev stack AND wipe its data volume (fresh first boot)
+# Stop the development container and wipe its volume.
 dev-reset:
 	$(COMPOSE_DEV) down -v
 

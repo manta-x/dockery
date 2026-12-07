@@ -16,12 +16,12 @@ services:
     container_name: dockery
     restart: unless-stopped
     ports:
-      - "5001:5000"
+      - "6000:5000"
     environment:
       DOCKERY_ADMIN_USERNAME: "${DOCKERY_ADMIN_USERNAME:-admin}"
       # Required on first boot against an empty volume; ignored thereafter.
       DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:?set DOCKERY_ADMIN_PASSWORD before first start}"
-      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-http://localhost:5001/token}"
+      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-http://localhost:6000/token}"
     volumes:
       - dockery-data:/data
 

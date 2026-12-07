@@ -1,6 +1,6 @@
 # Dockery
 
-Self-hosted Docker Registry — **Distribution v3.1.0 + React UI + accounts/permissions + single image**. One container runs the registry, API, and Web UI behind one nginx port. For small teams and individuals who don't want Harbor.
+A self-hosted Docker registry. One executable serves Distribution 3.1.0, the Dockery API, and the React Web UI on one public port.
 
 [中文](./README.md) · [Deployment guide (CN)](./docs/deployment.md) · [Design doc (CN)](./docs/dockery-design.md) · [Changelog](./CHANGELOG.md)
 
@@ -37,25 +37,32 @@ Self-hosted Docker Registry — **Distribution v3.1.0 + React UI + accounts/perm
 
 ## Quick start
 
+Build with Go 1.25+ and Node.js 24, or unpack the matching native archive from Releases.
+
 ```bash
-# Docker Desktop → Settings → Docker Engine: "insecure-registries": ["localhost:5001"]
-make dev DOCKERY_ADMIN_PASSWORD='change-me'   # build the image locally and start the full stack
-open http://localhost:5001      # log in as admin / change-me
+make build
+./bin/dockery
 ```
 
-`DOCKERY_ADMIN_PASSWORD` only takes effect on first boot against an empty `/data`. Add your own reverse proxy for TLS (M4 will bundle it).
+First boot creates `~/.dockery/config.yml`. Dockery binds to `127.0.0.1:6000`, stores images in `~/.dockery/data/`, and stores SQLite metadata in `~/.dockery/meta.db`. Without `DOCKERY_ADMIN_PASSWORD`, it generates a password for `admin` in `~/.dockery/admin-password`. Remove that file after changing the initial password.
+
+Web browsers generally block HTTP port 6000. Docker CLI can connect directly. Use the Vite development server on port 5173 or a reverse proxy on a browser-accessible port for the Web UI.
+
+On macOS, run `deploy/macos/install-service.sh` to install `/usr/local/bin/dockery` and register a system LaunchDaemon running as your user. Administrator rights are required.
+
+Containers retain the existing SQLite, signing key, and Registry volume layout under `/data`. Stop the old instance before switching the service over.
 
 ### Push an image
 
 ```bash
-docker login localhost:5001
-docker tag hello-world localhost:5001/demo/hello:1
-docker push localhost:5001/demo/hello:1
+docker login localhost:6000
+docker tag hello-world localhost:6000/demo/hello:1
+docker push localhost:6000/demo/hello:1
 ```
 
 ## Run in production
 
-Pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery) — instead of building from source. Pin a concrete version tag; rolling `:latest` can surprise you. Put TLS in front (nginx / Caddy / Traefik); until then, docker clients need `localhost:5001` (or your host) in `insecure-registries`.
+For container deployments, pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery) — instead of building from source. Pin a concrete version tag; rolling `:latest` can surprise you. Put TLS in front (nginx / Caddy / Traefik); until then, docker clients need `localhost:6000` (or your host) in `insecure-registries`.
 
 ### Option A — `docker run`
 
@@ -63,7 +70,7 @@ Pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/D
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 5001:5000 \
+  -p 6000:5000 \
   -v /srv/dockery:/data \
   -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
   -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
@@ -85,7 +92,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-First boot seeds the admin account; subsequent boots ignore `DOCKERY_ADMIN_PASSWORD` (change it via the UI or `dockery-api user passwd`).
+First boot seeds the admin account; subsequent boots ignore `DOCKERY_ADMIN_PASSWORD` (change it via the UI or `dockery user passwd`).
 
 ## User & permission management
 
@@ -94,12 +101,12 @@ First boot seeds the admin account; subsequent boots ignore `DOCKERY_ADMIN_PASSW
 **CLI fallback** (no HTTP server required):
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42       # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec -it dockery dockery user list
+docker exec -it dockery dockery user create alice write
+docker exec -it dockery dockery user grant  alice 'alice/*,shared/app'
+docker exec -it dockery dockery user passwd alice
+docker exec -it dockery dockery user revoke 42       # permission id
+docker exec -it dockery dockery user delete alice
 ```
 
 Deleting or demoting the last admin is refused.
@@ -118,13 +125,16 @@ Grouped by tier: **required** to boot, **common** to set in production, and **ot
 
 | Variable | Notes |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | First-boot admin password. Required while `/data` is empty; ignored after the first admin exists. Unset + empty DB → api fatals intentionally (no random password generated, avoids leaking via logs). |
+| `DOCKERY_ADMIN_PASSWORD` | Optional first-boot password override for the binary. The published-image Compose file requires it. |
 
 **Common** (production)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | URL distribution advertises to the docker CLI in `WWW-Authenticate`. **Must be reachable from the CLI** — e.g. `https://registry.example.com/token`. Wrong value → `docker push` 401s. |
+| `DOCKERY_DATA_DIR` | Native `~/.dockery`, container `/data` | Also settable with `-data-dir`. |
+| `DOCKERY_LISTEN` | Native `127.0.0.1:6000`, container `0.0.0.0:5000` | Also settable with `-listen`. |
+| `DOCKERY_PUBLIC_URL` | Derived from the native listen port, or `http://localhost:6000` in the container | Public HTTP(S) origin. Also settable with `-public-url`. |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | URL distribution advertises to the docker CLI in `WWW-Authenticate`. **Must be reachable from the CLI** — e.g. `https://registry.example.com/token`. Wrong value → `docker push` 401s. |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | First-boot admin username. Only used when the users table is empty. |
 | `DOCKERY_IMAGE` *(compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a concrete tag, e.g. `ghcr.io/bizjs/dockery:0.1.0`. |
 
@@ -134,7 +144,7 @@ Grouped by tier: **required** to boot, **common** to set in production, and **ot
 |---|---|
 | `REGISTRY_STORAGE_*` | Forwarded verbatim to distribution. Switch blob backend to S3 / OSS / Azure, etc. See [distribution configuration](https://distribution.github.io/distribution/about/configuration/). |
 | Any other `REGISTRY_*` | `REGISTRY_<SECTION>_<FIELD>` is consumed by distribution (log level, HTTP headers, etc.). |
-| `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP endpoint for telemetry, e.g. `http://jaeger:4318`. **Unset by default → telemetry disabled.** distribution v3 otherwise tries to POST traces to `localhost:4318` and floods the log with `connection refused`; the Dockerfile pins `OTEL_SDK_DISABLED=true` to silence that, and the registry wrapper flips it back on + exports `OTEL_EXPORTER_OTLP_ENDPOINT` only when this var is set. |
+| `DOCKERY_OTEL_ENDPOINT` | Optional OTLP/HTTP endpoint, e.g. `http://jaeger:4318`, for Registry request tracing. |
 
 Token TTL, issuer, session cookies etc. live in `docker/rootfs/etc/dockery/config.yaml` (baked into the image). To customize, mount your own over `/etc/dockery/`.
 
@@ -171,41 +181,20 @@ Layout inside `/data`:
 
 ## Architecture
 
-```
-           external :5001 (host → :5000 container)
-                       │
-                   [ nginx ]
-    ┌────────────┬────────┬────────────┐
-    │            │        │            │
-   / static   /token   /api/*       /v2/*
-    │            │        │            │
- web-ui    dockery-api :3001   distribution :5001
-                 ▲                    ▲
-                 └── manifest PUT ────┘  other /v2/* requests stay direct
-                 │                    ▲
-                 ├── SQLite           │
-                 ├── jwt-private.pem  │
-                 └── jwt-jwks.json ───┘  registry verifies via JWKS
-```
-
-Three in-container processes managed by supervisord. Full design in [`docs/dockery-design.md`](./docs/dockery-design.md) (Chinese).
+The `dockery` executable serves the Web UI, `/api/`, `/token`, and `/v2/` on one public listener. Distribution runs in the Go process and verifies tokens with Dockery's JWKS. Manifest writes pass through the tag-overwrite guard. The API uses a loopback listener for direct Registry calls. Garbage collection drains active Registry requests before collecting image storage.
 
 ## Local development
 
 ```bash
-# Full backend stack (api + registry + nginx on :5001, built from source)
-make dev DOCKERY_ADMIN_PASSWORD='change-me'
-
-# Frontend with hot reload (:5173; /api /token /v2 all proxy to :5001)
-cd apps/web-ui && pnpm install && pnpm dev
+DOCKERY_ADMIN_PASSWORD='change-me' make run
+cd apps/web-ui && npx --yes pnpm@9 install && npx --yes pnpm@9 dev
 ```
 
-For Go-only iteration you can also run the api bare-metal with
-`cd apps/api && make run` (also binds :5001 — use it *instead of* `make dev`, not alongside).
+Vite reloads the UI on `:5173` and proxies API and Registry requests to `:6000`.
 
-## Release
+## Releases
 
-Push a `v*` tag → GitHub Actions builds and pushes `ghcr.io/<owner>/<repo>:<version>` and `:latest` (linux/amd64 + linux/arm64). One image, no `-ui` split.
+A `v*` tag triggers GitHub Actions to publish macOS and Linux binaries for amd64 and arm64 with checksums, alongside the multi-architecture Linux container image.
 
 ## Acknowledgments
 

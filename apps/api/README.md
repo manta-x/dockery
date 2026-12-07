@@ -1,6 +1,6 @@
 # Dockery — API
 
-Go 1.25 backend for [Dockery](../../). Single static binary (`dockery-api`) that:
+Go 1.25 backend for [Dockery](../../). The root `make build` links this API with Distribution and the Web UI to produce `bin/dockery`. The API:
 
 - terminates `/api/*` for the Web UI (session-based auth, user/permission CRUD, registry proxy),
 - serves Docker CLI's token realm at `/token` (Basic Auth → scoped Ed25519 JWT),
@@ -60,7 +60,7 @@ dockery:
   session: { ttl_hours: 168, cookie_name: dockery_session, cookie_secure: false }
 ```
 
-Inside the container a separate `config.yaml` (from `docker/rootfs/etc/dockery/`) points paths at `/data/…` and binds to `127.0.0.1:3001`.
+The container runs the same executable with `DOCKERY_DATA_DIR=/data` and `DOCKERY_LISTEN=0.0.0.0:5000`. The developer YAML points to an external Registry and is used by the API-only `make run` in this directory.
 
 ## Progress
 

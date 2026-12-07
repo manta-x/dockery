@@ -9,6 +9,7 @@ import (
 	"api/internal/biz"
 	"api/internal/conf"
 	"api/internal/data"
+	"api/internal/embeddedregistry"
 	"api/internal/server"
 	"api/internal/service"
 
@@ -18,12 +19,13 @@ import (
 )
 
 // wireApp init kratos application.
-func wireApp(*conf.Server, *conf.Data, *conf.Dockery, log.Logger) (*kratos.App, func(), error) {
+func wireApp(*conf.Server, *conf.Data, *conf.Dockery, *embeddedregistry.Registry, bootstrapPasswordFile, log.Logger) (*kratos.App, func(), error) {
 	panic(wire.Build(
 		server.ProviderSet,
 		data.ProviderSet,
 		biz.ProviderSet,
 		service.ProviderSet,
+		gcConfig,
 		newApp,
 	))
 }

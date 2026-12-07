@@ -24,15 +24,15 @@
 
 ## 1. 前置准备
 
-- **Docker Engine 20.10+** 和 **Docker Compose v2**
+- 原生部署使用 Release 二进制，或用 Go 1.25+ 和 Node.js 24 从源码构建。容器部署使用 Docker 和 Compose。
 - 至少 **512 MB** 可用内存、**5 GB** 可用磁盘(随镜像增长)
-- 一个**对外可达的 HTTPS URL**(生产)或 `localhost:5001`(开发)
+- 一个**对外可达的 HTTPS URL**(生产)或 `localhost:6000`(开发)
 - 开发模式下,Docker Daemon 需要信任本地 insecure registry:
 
   ```json
   // Docker Desktop → Settings → Docker Engine
   {
-    "insecure-registries": ["localhost:5001"]
+    "insecure-registries": ["localhost:6000"]
   }
   ```
 
@@ -40,15 +40,14 @@
 
 ## 2. 快速部署(三条命令)
 
-**A. 本地 build + 跑**(适合二次定制):
+**A. 原生二进制**
 
 ```bash
-git clone https://github.com/bizjs/Dockery.git dockery && cd dockery
-make dev DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot'
+make build
+./bin/dockery
 ```
 
-(`make dev` 包装 `docker compose -f docker-compose.dev.yaml up --build -d`,从源码构建
-all-in-one 镜像并整套跑起来;`make dev-logs` / `make dev-down` / `make dev-reset` 管理生命周期。)
+如果使用 Release 二进制，解压后运行相同参数。需要在本机构建容器时可用 `make dev`。
 
 **B. 拉 GHCR 镜像**(适合纯部署):
 
@@ -60,28 +59,24 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-访问 http://localhost:5001 — 用 `admin` / 上面设置的密码登录。
+Docker CLI 使用 `docker login localhost:6000`。多数浏览器阻止 HTTP 端口 6000，可用反向代理提供 Web UI。
 
 ---
 
 ## 3. 首次启动:会发生什么
 
-dockery-api 进程按顺序做:
+`dockery` 进程按顺序做以下操作。
 
-1. **读 `/etc/dockery/config.yaml`**(或 `-conf` 指定的目录)
-2. **打开 `/data/db/dockery.db`**,`ent.Schema.Create` 自动建表(users / repo_permissions / audit_log)
+1. **读取 `~/.dockery/config.yml`**，首次启动时生成文件，也可通过 `-conf` 指定 YAML。启动时锁定状态目录。
+2. **打开原生 SQLite `~/.dockery/meta.db`**，镜像默认放在 `~/.dockery/data/`。容器继续使用 `/data/db/dockery.db`。`ent.Schema.Create` 自动建表(users / repo_permissions / audit_log)
 3. **加载或生成 Ed25519 密钥**
    - 若 `/data/config/jwt-private.pem` 存在:读进来
    - 否则:`ed25519.GenerateKey` 生成,PKCS#8 写 `jwt-private.pem`(0600)
    - **无论新旧**,每次启动都派生 `jwt-jwks.json`(0644),tmp+rename 原子覆写
 4. **`EnsureAdmin`**:users 表为空时,用 `DOCKERY_ADMIN_USERNAME` / `DOCKERY_ADMIN_PASSWORD` 建第一个 admin。
-   - 没设密码 → **进程 fatal**,不会随机生成也不会跳过
+   - 原生未设密码时生成随机初始密码，写入权限为 `0600` 的 `~/.dockery/admin-password`。
    - 已有用户 → 忽略 env,走正常启动
-5. **HTTP 服务器绑 `127.0.0.1:3001`**(容器内)
-
-registry 进程通过 supervisord 的 priority=20 在 api 之后启动,启动前会**轮询 `/data/config/jwt-jwks.json`**(200 ms × 150 次,~30 s 超时)。
-
-nginx 最后起,统一暴露容器 `:5000`(对外 host `:5001`)。
+5. **加载内嵌 Distribution**，用已有 JWKS 校验 Registry JWT。原生默认监听 `127.0.0.1:6000`，容器对外监听 `:5000`。Web UI、API 和 Registry 共用该端口。
 
 ---
 
@@ -94,34 +89,24 @@ nginx 最后起,统一暴露容器 `:5000`(对外 host `:5001`)。
 | 变量 | 默认 | 场景 | 备注 |
 |---|---|---|---|
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动 | 空 DB 才生效,之后忽略 |
-| `DOCKERY_ADMIN_PASSWORD` | — | **首次启动必填** | 未设 → api 进程 fatal |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | 总是要改 | 必须是 docker CLI 实际能访问到的 URL,例 `https://registry.example.com/token` |
+| `DOCKERY_ADMIN_PASSWORD` | 随机生成 | 首次启动 | 可显式覆盖，Compose 文件要求提供该变量 |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | 总是要改 | 必须是 docker CLI 实际能访问到的 URL,例 `https://registry.example.com/token` |
 
-> ⚠️ `REGISTRY_AUTH_TOKEN_REALM` 是 **distribution 自身**读的 env(不是 dockery-api 读的)。docker push/pull 拿 401 后会回源到这个 URL 去拿 JWT — 填错就登录失败。
+`DOCKERY_PUBLIC_URL`（或 `-public-url`）用于声明对外地址并生成 Token realm。显式设置的 `REGISTRY_AUTH_TOKEN_REALM` 优先。
 
 另有一批 distribution 原生的 `REGISTRY_*` 透传规则(见 §4.3)。
 
 ### 4.2 dockery-api YAML 配置
 
-容器内位置:`/etc/dockery/config.yaml`(由 `docker/rootfs/etc/dockery/config.yaml` 烘焙到镜像里)。
-
-**覆盖方式**:挂你自己的 config.yaml 到容器:
-
-```yaml
-# docker-compose.override.yml
-services:
-  dockery:
-    volumes:
-      - ./my-config.yaml:/etc/dockery/config.yaml:ro
-```
+二进制通过 `-conf /path/to/config.yaml` 加载自定义配置。Compose 中可把文件挂载到容器后设置 `command: ["-conf", "/etc/dockery/config.yaml"]`。留空 `dockery.registry.upstream_url` 使用内嵌 Registry。设置外部 Registry URL 时启动仅 API 的兼容模式。
 
 **完整字段表**:
 
 | 路径 | 类型 | 默认 | 作用 |
 |---|---|---|---|
 | `server.http.network` | string | `tcp` | 绑定协议 |
-| `server.http.addr` | string | `127.0.0.1:3001` | 容器内监听地址(nginx 代理到这里,不要改) |
-| `server.http.timeout` | duration | `5s` | HTTP handler 超时 |
+| `server.http.addr` | string | `127.0.0.1:6000` | 原生监听端口。容器默认 `0.0.0.0:5000` |
+| `server.http.timeout` | duration | `30s` | API handler 超时 |
 | `data.database.driver` | string | `sqlite` | 目前只支持 sqlite(modernc) |
 | `data.database.source` | string | 容器: `file:/data/db/dockery.db?cache=shared&_pragma=...` | DSN;pragma 里 WAL 日志模式 + 外键约束必须保留 |
 | `dockery.keystore.private_path` | string | `/data/config/jwt-private.pem` | Ed25519 私钥路径,单一真源 |
@@ -129,13 +114,13 @@ services:
 | `dockery.token.issuer` | string | `dockery-api` | **必须**等于 registry `auth.token.issuer` |
 | `dockery.token.audience` | string | `dockery` | **必须**等于 registry `auth.token.service` |
 | `dockery.token.ttl_seconds` | int | `300` | 每次 `/token` 签发的 JWT 生命期(秒);建议保持 5 分钟 |
-| `dockery.token.public_url` | string | `""` | 留空 = 用请求 host;反代下别名不同时显式填 |
+| `dockery.token.public_url` | string | `""` | 原生默认按监听端口计算，外网部署时填对外地址 |
 | `dockery.admin.username` | string | `admin` | 首启 admin 名(env 优先) |
 | `dockery.admin.password` | string | `""` | 首启 admin 密码(env 优先,**不建议写这里**) |
 | `dockery.session.ttl_hours` | int | `168` | UI 会话有效期(小时),默认 7 天 |
 | `dockery.session.cookie_name` | string | `dockery_session` | HttpOnly cookie 名 |
 | `dockery.session.cookie_secure` | bool | `false` | **生产 HTTPS 必须改 true**,否则 cookie 走 HTTP |
-| `dockery.gc.supervisorctl_bin` | string | `/usr/bin/supervisorctl` | 只有自定义镜像才需要改 |
+| `dockery.gc.supervisorctl_bin` | string | `/usr/bin/supervisorctl` | 仅外部 Registry 兼容模式 |
 | `dockery.gc.supervisord_conf` | string | `/etc/supervisord.conf` | 同上 |
 | `dockery.gc.registry_bin` | string | `/usr/local/bin/registry` | 同上 |
 | `dockery.gc.registry_conf` | string | `/etc/docker/registry/config.yml` | 同上 |
@@ -147,13 +132,13 @@ services:
 
 ### 4.3 distribution registry 配置(`REGISTRY_*`)
 
-distribution 有**原生** env 替换机制:`REGISTRY_<A>_<B>_<C>=v` → `config.yml` 中 `a.b.c = v`。容器 yaml 基线在 `docker/rootfs/etc/docker/registry/config.yml`,任何字段都可覆盖。
+distribution 有**原生** env 替换机制:`REGISTRY_<A>_<B>_<C>=v` → `config.yml` 中 `a.b.c = v`。内嵌默认值来自 `apps/api/internal/embeddedregistry/config.go`。公开端口和验签配置由 Dockery 统一管理。
 
 **最常改的**:
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | **必改**(见 §4.1) |
+| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:6000/token` | **必改**(见 §4.1) |
 | `REGISTRY_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY` | `/data/registry` | 默认 OK;容器外挂 volume |
 | `REGISTRY_STORAGE_DELETE_ENABLED` | `true` | 必须为 true,否则 UI 删除不工作 |
@@ -175,9 +160,9 @@ environment:
 
 | 变量 | 原因 |
 |---|---|
-| `REGISTRY_HTTP_ADDR` | nginx 固定反代 `127.0.0.1:5001` |
-| `REGISTRY_AUTH_TOKEN_ISSUER` | 改就必须同步改 `dockery.token.issuer`,否则验签失败 |
-| `REGISTRY_AUTH_TOKEN_SERVICE` | 同上,对应 `dockery.token.audience` |
+| `REGISTRY_HTTP_ADDR` | 内部监听由 Dockery 分配。公开端口用 `DOCKERY_LISTEN`。 |
+| `REGISTRY_AUTH_TOKEN_ISSUER` | 内嵌模式下同步应用于签发和验签。外部 Registry 模式需与 API 配置一致。 |
+| `REGISTRY_AUTH_TOKEN_SERVICE` | 内嵌模式下同步应用于签发和验签。外部 Registry 模式对应 `dockery.token.audience`。 |
 | `REGISTRY_AUTH_TOKEN_JWKS` | 固定 `/data/config/jwt-jwks.json`,和 keystore 输出路径绑死 |
 
 ### 4.4 挂载卷与数据布局
@@ -227,7 +212,7 @@ server {
     proxy_http_version 1.1;
 
     location / {
-        proxy_pass http://127.0.0.1:5001;
+        proxy_pass http://127.0.0.1:6000;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -253,7 +238,7 @@ services:
     # 把容器 :5000 只绑本地,别暴露到公网
     ports: !reset []
     ports:
-      - "127.0.0.1:5001:5000"
+      - "127.0.0.1:6000:5000"
     volumes:
       - ./cookie-secure.yaml:/etc/dockery/config.yaml:ro
 ```
@@ -270,18 +255,8 @@ dockery:
 
 ### 5.2 日志 & 监控
 
-- **registry 日志**:`REGISTRY_LOG_LEVEL=info` 足够;排错时临时切 `debug`
-- **Prometheus**:registry 已经在 `127.0.0.1:5002/metrics` 暴露(我们写在 `config.yml` 里);如果要外采,加一行 nginx 反代:
-
-  ```nginx
-  location = /metrics {
-      allow 10.0.0.0/8;
-      deny all;
-      proxy_pass http://127.0.0.1:5002/metrics;
-  }
-  ```
-
-- **dockery-api 日志**:kratos stdlog 走 stdout,`docker logs dockery` 看就行。结构化 JSON 目前没加。
+- Dockery API 和内嵌 Registry 写入进程日志。容器部署用 `docker logs dockery` 查看。
+- **Registry 请求追踪**。设置 `DOCKERY_OTEL_ENDPOINT` 发送 OTLP/HTTP traces。
 
 ### 5.3 备份
 
@@ -348,12 +323,12 @@ docker compose -f docker-compose.ghcr.yml up -d
 **CLI**(无 HTTP 即可用):
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42       # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec -it dockery dockery user list
+docker exec -it dockery dockery user create alice write
+docker exec -it dockery dockery user grant  alice 'alice/*,shared/app'
+docker exec -it dockery dockery user passwd alice
+docker exec -it dockery dockery user revoke 42       # permission id
+docker exec -it dockery dockery user delete alice
 ```
 
 系统会拒绝:
@@ -362,19 +337,9 @@ docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
 
 ### 7.2 垃圾回收
 
-**Web UI**(管理员菜单 → Maintenance)点按钮即可。流程:
-1. 设维护 flag,UI 的镜像删除立刻返 503
-2. `supervisorctl stop registry`
-3. `registry garbage-collect --delete-untagged /etc/docker/registry/config.yml`
-4. **扫 `/data/registry/docker/registry/v2/repositories/`**,删除没有任何 tag 的 repo 目录,再 rmdir 空的 namespace 父目录
-5. `supervisorctl start registry`
-6. 清 flag,写 `gc.completed` 审计
+在 Web UI 的 **Maintenance** 页面触发 GC。Dockery 先排空正在处理的 Registry 请求，然后在进程内运行 Distribution 的 mark-and-sweep。维护期间新 Registry 请求返回 HTTP 503。GC 完成后恢复服务并重新同步镜像目录。
 
-第 4 步是必要的兜底 — distribution 的 `garbage-collect` 只清 blob 和 orphan manifest,不会删 repo 目录,否则 `/v2/_catalog` 会一直列着一堆零 tag 的"僵尸" repo。用 S3 等非文件系统后端时关掉 `dockery.gc.prune_empty_repos`。
-
-期间 docker push/pull 会**失败**,因为 registry 本身停了 — 挑低谷时段跑。
-
-超大仓库可调高 `dockery.gc.timeout_seconds`(默认 1800)。
+文件系统模式下，允许清除无标签 manifest 时也会清理无标签且无用的仓库目录。S3 等对象存储跳过目录清理。大型仓库可调整 `dockery.gc.timeout_seconds`，默认 1800 秒。
 
 ### 7.3 审计日志
 
@@ -394,12 +359,12 @@ curl -b cookie.txt 'https://registry.example.com/api/audit?action=token.denied&l
 |---|---|
 | `docker login` 超时 | `REGISTRY_AUTH_TOKEN_REALM` 不是 CLI 能访问的 URL;检查 DNS / 防火墙 |
 | `docker push` 401 `invalid_token` | `dockery.token.issuer` / `audience` 和 registry `auth.token.issuer` / `service` 不一致;**或** `jwt-jwks.json` 丢了(重启 api 会自动重建) |
-| 启动后 registry 进程一直 "RESTARTING" | jwt-jwks.json 30 s 内没出现 → 看 `docker logs dockery | grep dockery-api`,十有八九 DB 打不开(volume 权限)或 admin 密码没设 |
+| Dockery 启动失败 | 检查启动日志和数据目录权限，确认首次启动时设置了管理员密码。 |
 | UI 登录后立刻又被踢回登录页 | `cookie_secure: true` 但反代没 `X-Forwarded-Proto https` → 浏览器不回传 cookie |
-| 删镜像 UI 返 503 "registry is in maintenance" | 有 GC 在跑,等它结束(Maintenance 页可以看状态) |
-| GC 提示 "already in progress" | 上一次 GC 卡住了;`docker exec dockery supervisorctl status` 看 registry 是不是 STOPPED,手动 `start registry` 后 volume 里删掉 `/run/dockery-gc.lock`(若存在)再重试 |
+| 删镜像 UI 返回 503 | Registry 正处于 GC 维护窗口。 |
+| GC 提示 "already in progress" | 已有 GC 正在运行。等待完成后重试。 |
 | SQLite "database is locked" | 并发大 / volume 在网络盘上;确认 volume 是本地磁盘,不要放 NFS |
-| 首次启动 fatal `admin password required` | 设 `DOCKERY_ADMIN_PASSWORD` 再启动 |
+| 首次管理员密码 | 读取 `~/.dockery/admin-password`，或者使用首次启动时指定的密码。 |
 
 查日志:
 
@@ -407,7 +372,7 @@ curl -b cookie.txt 'https://registry.example.com/api/audit?action=token.denied&l
 docker logs dockery                           # 全部
 docker logs dockery | grep dockery-api        # 后端
 docker logs dockery | grep registry           # upstream
-docker exec dockery supervisorctl status      # 三个进程状态
+curl -fsS http://127.0.0.1:6000/readyz         # 服务就绪检查
 ```
 
 ---
@@ -420,6 +385,5 @@ v0.1 明确不做:
 - ❌ 密钥轮换 UI(`/api/admin/rotate-signing-key` 后端是 stub) — 要轮换目前只能手动删 `jwt-private.pem` 后重启容器,这会让所有已签 token 立即失效,用户重登(正式的轮换端点在 M4 路线图)
 - ❌ 镜像扫描 / cosign 签名 / 复制 / 多租户 / HA — 不在 v0.1 范围
 - ❌ Session 持久化 — 目前进程内存 store,**dockery-api 重启 = 所有 UI 用户被强制重登**(docker CLI 不受影响,token 是独立的)
-- ⚠️ `REGISTRY_STORAGE_MAINTENANCE_READONLY` 我们不用 — GC 改走 supervisorctl 停 registry 更彻底
 
 如果你的场景卡在上面某条,开 issue 讨论优先级。
