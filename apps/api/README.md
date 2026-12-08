@@ -56,7 +56,7 @@ data:
 dockery:
   keystore: { private_path: ./data/jwt-private.pem, jwks_path: ./data/jwt-jwks.json }
   token: { issuer: dockery-api, audience: dockery, ttl_seconds: 300 }
-  admin: { username: admin, password: '' } # or set DOCKERY_ADMIN_PASSWORD env
+  admin: { username: admin, password: '' } # defaults to admin; DOCKERY_ADMIN_PASSWORD takes precedence
   session: { ttl_hours: 168, cookie_name: dockery_session, cookie_secure: false }
 ```
 

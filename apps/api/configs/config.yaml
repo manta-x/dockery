@@ -24,8 +24,7 @@ dockery:
     public_url: http://localhost:5001
   admin:
     username: admin
-    # First-launch password. Prefer DOCKERY_ADMIN_PASSWORD env var;
-    # this yaml value is accepted for easier local dev.
+    # Defaults to admin. DOCKERY_ADMIN_PASSWORD overrides this setting.
     password: ""
   session:
     ttl_hours: 168

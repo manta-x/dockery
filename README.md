@@ -44,7 +44,7 @@ make build
 ./bin/dockery
 ```
 
-首次启动会创建 `~/.dockery/config.yml`。默认在 `127.0.0.1:2050` 监听，镜像写入 `~/.dockery/data/`，SQLite 写入 `~/.dockery/meta.db`。如果没有提供 `DOCKERY_ADMIN_PASSWORD`，用 `~/.dockery/admin-password` 中生成的密码登录 `admin`。完成改密后可删除初始密码文件。
+首次启动会创建 `~/.dockery/config.yml`。默认在 `127.0.0.1:2050` 监听，镜像写入 `~/.dockery/data/`，SQLite 写入 `~/.dockery/meta.db`。空数据库首次启动时，默认管理员用户名和密码均为 `admin`。可通过 `DOCKERY_ADMIN_PASSWORD` 或 YAML 中的 `dockery.admin.password` 指定初始密码，环境变量优先。
 
 在浏览器打开 [http://localhost:2050](http://localhost:2050) 访问 Web UI。
 
@@ -125,7 +125,7 @@ docker exec -it dockery dockery user delete alice
 
 | 变量 | 说明 |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | 可选。首次启动时覆盖生成的管理员密码。Compose 文件会要求提供初始密码。 |
+| `DOCKERY_ADMIN_PASSWORD` | 默认 `admin`。首次启动时可覆盖初始管理员密码。正式部署的 Compose 文件要求显式提供。 |
 
 **常用**(生产)
 

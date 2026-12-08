@@ -21,7 +21,7 @@ run: build
 
 # Build and start the container on port 2050.
 dev:
-	DOCKERY_ADMIN_PASSWORD="$${DOCKERY_ADMIN_PASSWORD:-changeme}" $(COMPOSE_DEV) up --build -d
+	$(COMPOSE_DEV) up --build -d
 
 # Follow logs of the running development container.
 dev-logs:

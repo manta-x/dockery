@@ -40,7 +40,6 @@ type UserRepo interface {
 var (
 	ErrUserNotFound       = errors.New("user: not found")
 	ErrInvalidCredentials = errors.New("user: invalid credentials")
-	ErrAdminPasswordUnset = errors.New("user: admin password required on first launch (set DOCKERY_ADMIN_PASSWORD env or dockery.admin.password in config)")
 	ErrWeakPassword       = errors.New("user: password must be at least 8 characters")
 	ErrInvalidRole        = errors.New("user: role must be one of admin/write/view")
 	ErrLastAdmin          = errors.New("user: cannot demote or delete the last admin account")
@@ -57,8 +56,8 @@ func NewUserUsecase(repo UserRepo) *UserUsecase {
 }
 
 // EnsureAdmin creates the first admin account if the users table is
-// empty. Called exactly once on each container start, before the HTTP
-// server accepts traffic. A no-op on subsequent boots.
+// empty. The username and password each default to admin. A no-op on
+// subsequent boots.
 func (u *UserUsecase) EnsureAdmin(ctx context.Context, username, password string) error {
 	if username == "" {
 		username = "admin"
@@ -70,10 +69,11 @@ func (u *UserUsecase) EnsureAdmin(ctx context.Context, username, password string
 	if n > 0 {
 		return nil
 	}
+	const defaultPassword = "admin"
 	if password == "" {
-		return ErrAdminPasswordUnset
+		password = defaultPassword
 	}
-	if len(password) < 8 {
+	if password != defaultPassword && len(password) < 8 {
 		return ErrWeakPassword
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)

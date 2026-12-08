@@ -45,19 +45,3 @@ func TestHomeDefaultsAndYAMLOverride(t *testing.T) {
 		t.Fatalf("YAML must override the listener and preserve SQLite defaults: %s, %s", bc.Server.Http.Addr, bc.Data.Database.Source)
 	}
 }
-
-func TestBootstrapPasswordFile(t *testing.T) {
-	path := bootstrapPasswordFile(filepath.Join(t.TempDir(), "admin-password"))
-	password, err := path.loadOrCreate()
-	if err != nil || len(password) < 20 {
-		t.Fatalf("bootstrap password was not generated: %v", err)
-	}
-	info, err := os.Stat(string(path))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("bootstrap password file is not private: %v", err)
-	}
-	next, err := path.loadOrCreate()
-	if err != nil || next != password {
-		t.Fatalf("bootstrap password changed after restarting: %v", err)
-	}
-}

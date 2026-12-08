@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"api/internal/biz"
@@ -67,7 +66,6 @@ func newApp(
 	dockery *conf.Dockery,
 	registry *embeddedregistry.Registry,
 	webhook *biz.WebhookSecret,
-	passwordFile bootstrapPasswordFile,
 ) (*kratos.App, error) {
 	adminUser := dockery.Admin.Username
 	adminPass := dockery.Admin.Password
@@ -83,18 +81,7 @@ func newApp(
 	if err := policy.Initialize(ctx); err != nil {
 		return nil, fmt.Errorf("initialize registry policy: %w", err)
 	}
-	err := users.EnsureAdmin(ctx, adminUser, adminPass)
-	if errors.Is(err, biz.ErrAdminPasswordUnset) && passwordFile != "" {
-		password, loadErr := passwordFile.loadOrCreate()
-		if loadErr != nil {
-			return nil, fmt.Errorf("prepare initial admin password: %w", loadErr)
-		}
-		err = users.EnsureAdmin(ctx, adminUser, password)
-		if err == nil {
-			log.NewHelper(logger).Infof("Initial admin %q password is in %s", adminUser, passwordFile)
-		}
-	}
-	if err != nil {
+	if err := users.EnsureAdmin(ctx, adminUser, adminPass); err != nil {
 		return nil, fmt.Errorf("ensure admin: %w", err)
 	}
 
@@ -202,7 +189,6 @@ func run(logger log.Logger) error {
 	}
 
 	var registry *embeddedregistry.Registry
-	var passwordFile bootstrapPasswordFile
 	if dockery.Registry.UpstreamURL == "" {
 		if stateLock == nil {
 			stateLock, err = prepareState(paths)
@@ -210,7 +196,6 @@ func run(logger log.Logger) error {
 				return err
 			}
 		}
-		passwordFile = bootstrapPasswordFile(filepath.Join(paths.root, "admin-password"))
 		if flagPublicURL != "" {
 			dockery.Token.PublicURL = flagPublicURL
 		}
@@ -241,7 +226,7 @@ func run(logger log.Logger) error {
 		dockery.Registry.UpstreamURL = registry.UpstreamURL()
 	}
 
-	app, cleanup, err := wireApp(bc.Server, bc.Data, &dockery, registry, passwordFile, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, &dockery, registry, logger)
 	defer func() {
 		if registry != nil {
 			if err := registry.Close(); err != nil {

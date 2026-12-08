@@ -51,8 +51,8 @@ go test ./...
 **Full stack via compose** (local build+run; `make dev` wraps `docker compose -f docker-compose.dev.yaml up --build -d`):
 
 ```bash
-make dev DOCKERY_ADMIN_PASSWORD=changeme
-docker login localhost:2050    # first login: admin / changeme
+make dev
+docker login localhost:2050    # first login: admin / admin
 ```
 
 Docker daemon needs `"insecure-registries": ["localhost:2050"]` until TLS lands.
@@ -114,7 +114,7 @@ shadcn/ui in `components/ui/` (added via `pnpm ui`). Tailwind v4 via `@tailwindc
 
 **Runtime (container / compose)**:
 - `DOCKERY_ADMIN_USERNAME` (default `admin`) — first-boot admin account name.
-- `DOCKERY_ADMIN_PASSWORD` — optional first-boot admin password override.
+- `DOCKERY_ADMIN_PASSWORD` (default `admin`) — first-boot admin password.
 - `REGISTRY_AUTH_TOKEN_REALM` (default `http://localhost:2050/token`) — URL the docker CLI reaches back to for tokens; must match the external URL of the Dockery deployment.
 - `REGISTRY_STORAGE_*` — passed through to distribution (S3 etc.).
 - `DOCKERY_OTEL_ENDPOINT` (default **unset** → telemetry disabled) — OTLP/HTTP endpoint for distribution's built-in tracing, e.g. `http://jaeger:4318`. Set it to opt in. The embedded Registry sends OTLP/HTTP tracing only when this variable is set.

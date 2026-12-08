@@ -44,7 +44,7 @@ make build
 ./bin/dockery
 ```
 
-First boot creates `~/.dockery/config.yml`. Dockery binds to `127.0.0.1:2050`, stores images in `~/.dockery/data/`, and stores SQLite metadata in `~/.dockery/meta.db`. Without `DOCKERY_ADMIN_PASSWORD`, it generates a password for `admin` in `~/.dockery/admin-password`. Remove that file after changing the initial password.
+First boot creates `~/.dockery/config.yml`. Dockery binds to `127.0.0.1:2050`, stores images in `~/.dockery/data/`, and stores SQLite metadata in `~/.dockery/meta.db`. On an empty database, the initial username and password are both `admin`. Set `DOCKERY_ADMIN_PASSWORD` or YAML `dockery.admin.password` to override the initial password. The environment variable takes precedence.
 
 Open [http://localhost:2050](http://localhost:2050) to access the Web UI.
 
@@ -125,7 +125,7 @@ Grouped by tier: **required** to boot, **common** to set in production, and **ot
 
 | Variable | Notes |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | Optional first-boot password override for the binary. The published-image Compose file requires it. |
+| `DOCKERY_ADMIN_PASSWORD` | First-boot admin password, defaults to `admin`. The published-image Compose file requires an explicit value. |
 
 **Common** (production)
 

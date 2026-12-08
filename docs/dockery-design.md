@@ -633,7 +633,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动创建的 admin 账号名（users 表为空时才生效） |
-| `DOCKERY_ADMIN_PASSWORD` | _（必填，否则启动 fatal）_ | 首次启动的 admin 密码；也可写在 `config.yaml` 里但不建议 |
+| `DOCKERY_ADMIN_PASSWORD` | `admin` | 首次启动的管理员密码，优先于 YAML 中的 `dockery.admin.password` |
 | `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | distribution registry 读；docker CLI 拿到 401 后回源 `/token` 用的 URL |
 | `REGISTRY_STORAGE_*` | 透传 | 用户想切 S3 等后端时覆盖 |
 
@@ -739,7 +739,7 @@ ports:
 8. **[我]** `pkg/scope/` + `biz/permission.go`：scope 解析 + glob 匹配 + role → actions 映射（admin / write / view 三档直查表）。
 
 #### M2.3 用户初始化
-9. **[我]** `biz/user.go`：`EnsureAdmin()` —— 启动时若 users 表空，从 `DOCKERY_ADMIN_USERNAME`/`DOCKERY_ADMIN_PASSWORD`（env 优先于 yaml）创建首位 admin；未设密码则进程 fatal（不随机生成，避免日志泄漏）。
+9. **[我]** `biz/user.go`：`EnsureAdmin()` —— 启动时若 users 表空，从 `DOCKERY_ADMIN_USERNAME`/`DOCKERY_ADMIN_PASSWORD`（env 优先于 yaml）创建首位 admin；默认用户名和密码均为 `admin`。
 10. **[我]** `cmd/api` 子命令：`dockery-api user list/create/passwd/grant/revoke/delete`，M3 UI 未好前的管理口。
 
 #### M2.4 接入 Registry

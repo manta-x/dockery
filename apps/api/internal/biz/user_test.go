@@ -96,19 +96,29 @@ func TestEnsureAdmin_CreatesOnce(t *testing.T) {
 		t.Fatalf("want 1 user, got %d", n)
 	}
 	// Second call is a no-op even if password changes.
-	if err := u.EnsureAdmin(ctx, "admin", "something-else"); err != nil {
+	if err := u.EnsureAdmin(ctx, "", ""); err != nil {
 		t.Fatalf("second ensure: %v", err)
 	}
 	if n, _ := repo.Count(ctx); n != 1 {
 		t.Fatalf("want still 1 user, got %d", n)
 	}
+	if _, err := u.VerifyCredentials(ctx, "admin", "a-strong-password"); err != nil {
+		t.Fatalf("original password failed after restart: %v", err)
+	}
 }
 
-func TestEnsureAdmin_RejectsEmptyPasswordOnEmptyDB(t *testing.T) {
+func TestEnsureAdmin_DefaultCredentials(t *testing.T) {
 	u := biz.NewUserUsecase(&fakeUserRepo{})
-	err := u.EnsureAdmin(context.Background(), "admin", "")
-	if err != biz.ErrAdminPasswordUnset {
-		t.Fatalf("want ErrAdminPasswordUnset, got %v", err)
+	ctx := context.Background()
+	if err := u.EnsureAdmin(ctx, "", ""); err != nil {
+		t.Fatalf("bootstrap with defaults: %v", err)
+	}
+	user, err := u.VerifyCredentials(ctx, "admin", "admin")
+	if err != nil {
+		t.Fatalf("login with defaults: %v", err)
+	}
+	if user.Role != "admin" {
+		t.Fatalf("want admin role, got %q", user.Role)
 	}
 }
 

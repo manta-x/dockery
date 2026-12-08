@@ -61,8 +61,8 @@ type DockeryToken struct {
 }
 
 // DockeryAdmin bootstraps the first admin account on an empty database.
-// Password MUST be provided via env DOCKERY_ADMIN_PASSWORD (preferred)
-// or the yaml field; the latter is discouraged for anything but dev.
+// Both fields default to admin. The corresponding DOCKERY_ADMIN_*
+// environment variables take precedence over YAML.
 type DockeryAdmin struct {
 	Username string `json:"username" yaml:"username"`
 	Password string `json:"password" yaml:"password"`

@@ -15,10 +15,9 @@ services:
       # Host 2050 maps to Dockery inside the container on 5000.
       - "2050:5000"
     environment:
-      # First-boot admin. Defaults to a throwaway dev password so a bare
-      # `up` just works; override via the shell env for anything shared.
-      DOCKERY_ADMIN_USERNAME: admin
-      DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:-changeme}"
+      # Optional overrides for the first-boot admin / admin credentials.
+      DOCKERY_ADMIN_USERNAME: "${DOCKERY_ADMIN_USERNAME:-admin}"
+      DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:-}"
       # Realm the docker CLI is told to fetch tokens from — must match
       # the host:port you actually hit.
       REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-http://localhost:2050/token}"

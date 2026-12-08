@@ -74,7 +74,7 @@ Docker CLI 使用 `docker login localhost:2050`。浏览器访问 [http://localh
    - 否则:`ed25519.GenerateKey` 生成,PKCS#8 写 `jwt-private.pem`(0600)
    - **无论新旧**,每次启动都派生 `jwt-jwks.json`(0644),tmp+rename 原子覆写
 4. **`EnsureAdmin`**:users 表为空时,用 `DOCKERY_ADMIN_USERNAME` / `DOCKERY_ADMIN_PASSWORD` 建第一个 admin。
-   - 原生未设密码时生成随机初始密码，写入权限为 `0600` 的 `~/.dockery/admin-password`。
+   - 默认用户名和密码均为 `admin`。环境变量优先于 YAML。
    - 已有用户 → 忽略 env,走正常启动
 5. **加载内嵌 Distribution**，用已有 JWKS 校验 Registry JWT。原生默认监听 `127.0.0.1:2050`，容器对外监听 `:5000`。Web UI、API 和 Registry 共用该端口。
 
@@ -89,7 +89,7 @@ Docker CLI 使用 `docker login localhost:2050`。浏览器访问 [http://localh
 | 变量 | 默认 | 场景 | 备注 |
 |---|---|---|---|
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动 | 空 DB 才生效,之后忽略 |
-| `DOCKERY_ADMIN_PASSWORD` | 随机生成 | 首次启动 | 可显式覆盖，Compose 文件要求提供该变量 |
+| `DOCKERY_ADMIN_PASSWORD` | `admin` | 首次启动 | 正式部署的 Compose 文件要求显式提供 |
 | `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:2050/token` | 总是要改 | 必须是 docker CLI 实际能访问到的 URL,例 `https://registry.example.com/token` |
 
 `DOCKERY_PUBLIC_URL`（或 `-public-url`）用于声明对外地址并生成 Token realm。显式设置的 `REGISTRY_AUTH_TOKEN_REALM` 优先。
@@ -359,12 +359,12 @@ curl -b cookie.txt 'https://registry.example.com/api/audit?action=token.denied&l
 |---|---|
 | `docker login` 超时 | `REGISTRY_AUTH_TOKEN_REALM` 不是 CLI 能访问的 URL;检查 DNS / 防火墙 |
 | `docker push` 401 `invalid_token` | `dockery.token.issuer` / `audience` 和 registry `auth.token.issuer` / `service` 不一致;**或** `jwt-jwks.json` 丢了(重启 api 会自动重建) |
-| Dockery 启动失败 | 检查启动日志和数据目录权限，确认首次启动时设置了管理员密码。 |
+| Dockery 启动失败 | 检查启动日志和数据目录权限。 |
 | UI 登录后立刻又被踢回登录页 | `cookie_secure: true` 但反代没 `X-Forwarded-Proto https` → 浏览器不回传 cookie |
 | 删镜像 UI 返回 503 | Registry 正处于 GC 维护窗口。 |
 | GC 提示 "already in progress" | 已有 GC 正在运行。等待完成后重试。 |
 | SQLite "database is locked" | 并发大 / volume 在网络盘上;确认 volume 是本地磁盘,不要放 NFS |
-| 首次管理员密码 | 读取 `~/.dockery/admin-password`，或者使用首次启动时指定的密码。 |
+| 首次管理员密码 | 默认 `admin`，也可在首次启动时指定。 |
 
 查日志:
 

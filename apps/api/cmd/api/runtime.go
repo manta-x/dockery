@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -24,8 +23,6 @@ const defaultListen = "127.0.0.1:2050"
 type runtimePaths struct {
 	root, config, metadata, blobs string
 }
-
-type bootstrapPasswordFile string
 
 func resolvePaths(override string) (runtimePaths, error) {
 	if override == "" {
@@ -111,25 +108,6 @@ dockery:
     username: admin
 `, bc.Server.Http.Addr, bc.Data.Database.Source, dockery.Registry.FilesystemRoot)
 	return writePrivateFile(path, data)
-}
-
-func (path bootstrapPasswordFile) loadOrCreate() (string, error) {
-	data, err := os.ReadFile(string(path))
-	if err == nil {
-		password := strings.TrimSpace(string(data))
-		if password == "" {
-			return "", fmt.Errorf("bootstrap password file %s is empty", path)
-		}
-		return password, nil
-	}
-	if !os.IsNotExist(err) {
-		return "", err
-	}
-	password := rand.Text()
-	if err := writePrivateFile(string(path), password+"\n"); err != nil {
-		return "", err
-	}
-	return password, nil
 }
 
 func writePrivateFile(path, value string) error {

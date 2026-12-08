@@ -19,13 +19,14 @@ import (
 )
 
 import (
+	_ "github.com/go-kratos/kratos/v2/encoding/yaml"
 	_ "go.uber.org/automaxprocs"
 )
 
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, registry *embeddedregistry.Registry, mainBootstrapPasswordFile bootstrapPasswordFile, logger log.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, registry *embeddedregistry.Registry, logger log.Logger) (*kratos.App, func(), error) {
 	systemService := service.NewSystemService()
 	dataData, cleanup, err := data.NewData(confData, logger)
 	if err != nil {
@@ -107,7 +108,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	config := biz.NewSessionConfigFromConf(dockery)
 	manager := biz.NewSessionManager(memoryStore, config)
 	httpServer := server.NewHTTPServer(confServer, services, manager, logger)
-	app, err := newApp(logger, httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, backupUsecase, dockery, registry, webhookSecret, mainBootstrapPasswordFile)
+	app, err := newApp(logger, httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, backupUsecase, dockery, registry, webhookSecret)
 	if err != nil {
 		cleanup()
 		return nil, nil, err

@@ -24,7 +24,7 @@ dockery:
     public_url: ""       # leave empty; nginx forwards the request host
   admin:
     username: admin
-    # MUST be provided via env DOCKERY_ADMIN_PASSWORD on first container boot.
+    # Defaults to admin. DOCKERY_ADMIN_PASSWORD overrides this setting.
     password: ""
   session:
     ttl_hours: 168
